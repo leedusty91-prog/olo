@@ -624,8 +624,6 @@ def test_world_plant_find_fish_feed_ball(page: Page, base: str) -> None:
     x, y = page.evaluate("() => { const f = window.__oloWorld.finds()[0]; return window.__oloWorld.w2s(f.x, f.y, 2); }")
     page.mouse.click(x, y)
     page.wait_for_function(f"() => +document.querySelector('[data-testid=room]').dataset.tokens > {t0}", timeout=12_000)
-    # 今天的收集物可能把 olo 留在码头走不到的格子上；钓鱼只要求能从岸边开始。
-    page.evaluate("() => { const W = window.__oloWorld; W.D.goal = null; W.D.task = null; W.D.x = 7.2; W.D.y = 6.2; W.D.mode = 'idle'; }")
     # 钓鱼：咬钩时点屏幕
     page.get_by_test_id("spot-dock").dispatch_event("click")
     expect(w).to_have_attribute("data-act", "fish", timeout=10_000)
