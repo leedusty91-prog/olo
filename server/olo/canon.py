@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, FastAPI
 from olo.db import connect
 from olo.guest import carry
 from olo.sessions import SEEDED_USER_ID, require_bearer
+from olo.story import mentions_retired
 
 logger = logging.getLogger(__name__)
 
@@ -71,8 +72,12 @@ def list_canon(conn, user_id=SEEDED_USER_ID, limit: int = 200) -> list[dict]:
         (user_id, limit),
     ).fetchall()
     return [
-        {"fact": r[0], "category": r[1], "entities": list(r[2] or []), "created_at": r[3].isoformat()}
-        for r in rows
+        item
+        for item in (
+            {"fact": r[0], "category": r[1], "entities": list(r[2] or []), "created_at": r[3].isoformat()}
+            for r in rows
+        )
+        if not mentions_retired(item["fact"])
     ]
 
 
@@ -80,7 +85,7 @@ def add_canon(conn, facts: list[dict], *, user_id=SEEDED_USER_ID, source_message
     added = 0
     for item in facts:
         fact = str(item.get("fact", "")).strip()[:MAX_FACT_LEN]
-        if not fact:
+        if not fact or mentions_retired(fact):
             continue
         category = item.get("category") if item.get("category") in CATEGORIES else "life"
         entities = [str(e)[:20] for e in (item.get("entities") or [])][:6]
@@ -125,7 +130,12 @@ def _grams(text: str) -> set[str]:
 
 
 def select_canon(canon: list[dict], query: str, core: int = CORE_COUNT, k: int = RELEVANT_COUNT) -> list[str]:
-    """A few oldest (core) facts + the ones that overlap the query most."""
+    """A few oldest (core) facts + the ones that overlap the query most.
+
+    Retired 雾里集 facts stay in the table but are not injected, so an old row
+    cannot pull the voice back.
+    """
+    canon = [c for c in canon if not mentions_retired(c.get("fact", ""))]
     if not canon:
         return []
     picked = [c["fact"] for c in canon[:core]]
@@ -239,6 +249,7 @@ def extract_and_store(user_text: str, reply: str, source_message_id=None, user_i
         with connect() as conn:
             form = current_form(conn, user_id)
         facts = [f for f in facts if not contradicts(str(f.get("fact", "")) if isinstance(f, dict) else str(f), form)]
+        facts = [f for f in facts if not mentions_retired(str(f.get("fact", "")) if isinstance(f, dict) else str(f))]
         if not facts:
             return 0
         with connect() as conn:

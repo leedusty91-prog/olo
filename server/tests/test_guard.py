@@ -47,9 +47,33 @@ def test_offending_sentence_is_trimmed_and_rest_kept():
 
 
 def test_long_substantive_reply_survives_when_clean():
-    story = "以前我在落雾滩的时候，雾一厚我就找不着方向。||有一回我跟着一只萤火虫飘了半宿，最后停在渡灯翁的船头上。||他就笑，说你这粒灯籽胆子倒挺大。"
+    story = "以前我在倒影湾的时候，倒雨一密我就漂不稳。||有一回我跟着一条光鱼漂了半宿，最后停在双月台边上。||它绕了我三圈，像是在说你胆子倒挺大。"
     r = guard_reply(RT(Aux([[]])), MSGS, "然后呢", [], story)
     assert r.action == "pass" and r.text == story
+
+
+def test_old_world_claim_is_cut_even_when_the_judge_says_clean():
+    mixed = "我是雾里集来的灯籽。||你今天怎么样？"
+    r = guard_reply(RT(Aux([[], []])), MSGS, "你是谁", [], mixed)
+    assert r.action == "trim" and r.text == "你今天怎么样？" and "灯籽" not in r.text
+
+
+def test_old_world_reply_regenerates_then_falls_back_in_character():
+    aux = Aux([[], [], []], regen="我是灯籽呀，住在雾里集。")
+    r = guard_reply(RT(aux), MSGS, "你是谁", [], "渡灯翁把我送来的。")
+    assert "灯籽" not in r.text and "渡灯翁" not in r.text
+    assert "涟漪兽" in r.text
+
+
+def test_denying_the_old_world_can_stay():
+    text = "我不是灯籽，我是倒影国的涟漪兽。||你呢？"
+    r = guard_reply(RT(Aux([[]])), MSGS, "你是灯籽吗", [], text)
+    assert r.action == "pass" and "涟漪兽" in r.text
+
+
+def test_limb_claim_is_cut():
+    r = guard_reply(RT(Aux([[], []])), MSGS, "然后呢", [], "我挥了挥手。||后来呢？")
+    assert "手" not in r.text and "后来呢" in r.text
 
 
 def test_all_bad_regenerates_once_and_rechecks():

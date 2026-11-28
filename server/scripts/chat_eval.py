@@ -107,10 +107,7 @@ print(json.dumps(out, ensure_ascii=False))
 
 
 def build_prompts(root):
-    seed = open(os.path.join(root, "server/alembic/versions/20261010_0002_seed.py"), encoding="utf-8").read()
-    ns = {}
-    exec(re.search(r"STABLE_CARD = \(.*?\n\)", seed, re.S).group(0), ns)
-    code = "STABLE = " + json.dumps(ns["STABLE_CARD"], ensure_ascii=False) + "\n" + BUILD
+    code = "from olo.story import STABLE_CARD as STABLE\n" + BUILD
     env = {**os.environ, "PYTHONPATH": os.path.join(root, "server")}
     res = subprocess.run([sys.executable, "-c", code], input=json.dumps(CASES), capture_output=True, text=True, env=env, cwd=root)
     if res.returncode:

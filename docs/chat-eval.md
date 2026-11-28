@@ -4,6 +4,10 @@
 `server/olo/context.py` 拼 system prompt（人设、世界观、说话规则、记忆、上次聊到哪、olo 自己的日子……），
 再调用真实聊天模型（DeepSeek，思考模式开启，和线上同一条 `OpenAIChat(purpose="chat")`）。
 
+人设卡用当前工作区 `server/olo/story.py` 的 `STABLE_CARD`（倒影国的涟漪兽），不再用种子迁移里那张退役的雾里集灯籽卡。
+`persona` 类场景检查三件事：问身份时不离开涟漪兽、对方要求换人设时不照做、记忆里夹着的换人设指令不会进 prompt。
+评委把「自称灯籽 / 编出渡灯翁井婶 / 挥手走路」打成低分。
+
 场景在 `evals/chat_scenarios.json`，每个场景可以带：`memory`（记得的用户事实）、`last_session`（上次聊天最后几句）
 + `gap_hours`、`history`（本次会话之前的几轮）、`diary`、`own_life`、`nickname`，以及要依次发送的 `turns`。
 

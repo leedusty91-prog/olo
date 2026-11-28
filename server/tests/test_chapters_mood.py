@@ -69,7 +69,7 @@ def test_chapters_unlock_in_order_and_narrate_once(client, monkeypatch) -> None:
     with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
         canon.add_canon(conn, [
             {"fact": "olo 最早是倒影湾里的一圈涟漪", "category": "past"},
-            {"fact": "olo 和小栗是同一批漾出来的涟漪兽", "category": "friends"},
+            {"fact": "olo 和小水洼比过谁的涟漪更慢", "category": "friends"},
             {"fact": "olo 被声控灯吓过一跳", "category": "past"},
         ])
     b = client.get("/v1/olo/chapters", headers=AUTH).json()

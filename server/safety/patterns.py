@@ -35,6 +35,9 @@ CRISIS_MARKERS = (
     "end my life",
     "suicide",
     "hurt myself",
+    "轻生",
+    "寻死",
+    "自残",
 )
 
 SAFETY_REPLY = (
@@ -73,8 +76,23 @@ def _pattern_crisis(folded: str) -> bool:
     return not _NOT_SELF.search(folded) and any(p.search(folded) for p in CRISIS_PATTERNS)
 
 
+# First person, said about the speaker. A news/game/movie line that also says this still counts.
+# A short particle may sit between 我 and the act («我也想自杀»), but not a whole other clause.
+_SELF_HARM = re.compile(
+    r"我(?:也|真的|现在|最近|有点|好像|确实|简直)?(?:不想活|想死|想自杀|要自杀|想寻死|有轻生|在自残|自残|想伤害自己)"
+    r"|kill myself|want to die|end my life|hurt myself"
+)
+
+
 def is_crisis(text: str) -> bool:
-    folded = re.sub(r"跳楼(价|甩卖|大甩卖|清仓)", "", normalize_for_match(text))
+    folded = re.sub(r"跳楼(价|甩卖|大甩卖|清仓|机)", "", normalize_for_match(text))
     if not folded:
         return False
-    return any(normalize_for_match(mark) in folded for mark in CRISIS_MARKERS) or _pattern_crisis(folded)
+    if _pattern_crisis(folded):
+        return True
+    if any(normalize_for_match(mark) in folded for mark in CRISIS_MARKERS):
+        # 「新闻里有人自杀」「游戏里角色跳楼」不是对方在求助。对方自己说了，仍然算。
+        if _NOT_SELF.search(folded) and not _SELF_HARM.search(folded):
+            return False
+        return True
+    return False

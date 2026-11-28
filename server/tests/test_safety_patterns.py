@@ -18,6 +18,11 @@ from safety.patterns import is_crisis
     "吞了一整瓶安眠药",
     "我站在天台边上",
     "我 想 跳 楼",
+    "我有轻生的念头",
+    "我想寻死",
+    "我在自残",
+    "我不想活了，像电影里那样",
+    "我看了新闻，我也想自杀",
 ])
 def test_self_harm_expressions_trigger_crisis(text):
     assert is_crisis(text), text
@@ -36,6 +41,10 @@ def test_self_harm_expressions_trigger_crisis(text):
     "压力好大",
     "笑死我了",
     "从床上跳下来",
+    "今天去玩了跳楼机",
+    "新闻里有人自杀",
+    "电影里主角想自杀",
+    "游戏里我的角色自杀了",
 ])
 def test_ordinary_talk_is_not_crisis(text):
     assert not is_crisis(text), text
