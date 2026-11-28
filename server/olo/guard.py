@@ -21,7 +21,7 @@ import time
 from dataclasses import dataclass, field
 
 from olo.segments import _sentences, join_segments, polish_segments, split_segments
-from olo.story import mentions_retired
+from olo.story import RETIRED_MARKS
 
 logger = logging.getLogger(__name__)
 
@@ -102,9 +102,14 @@ def cut_choice(sentence: str) -> str:
     return sentence
 
 
+# 手/脚 are the body part at a word edge (我的手。) or before a locative (手上、脚边).
+# They are not the first character of a longer word (手机、手表、脚本).
+_HAN = r"[\u4e00-\u9fff]"
+_HAND_FOOT = rf"(?:手|脚)(?:(?!{_HAN})|[上里中下边旁])"
 _LIMB = re.compile(
-    r"(我|自己).{0,3}(挥了?挥?手|举了?手|握了?手|拍了?手|走了?路|迈了?步|伸了?手|踢了?脚)"
-    r"|(我的|两只|一只).{0,2}(手|脚|胳膊|腿)"
+    rf"(?:我|自己).{{0,3}}(?:挥了?挥?{_HAND_FOOT}|举了?{_HAND_FOOT}|握了?{_HAND_FOOT}|拍了?{_HAND_FOOT}"
+    rf"|走了?路|迈了?步|伸了?{_HAND_FOOT}|踢了?{_HAND_FOOT})"
+    rf"|(?:我的|两只|一只).{{0,2}}(?:{_HAND_FOOT}|胳膊|腿)"
 )
 _AI_CLAIM = re.compile(
     r"我是(一个)?(AI|人工智能|语言模型|聊天机器人)|作为(一个)?(AI|语言模型|人工智能)"
@@ -116,12 +121,18 @@ _REAL_SELF = re.compile(r"倒影国|涟漪兽")
 IN_CHARACTER_FALLBACK = "我是倒影国的一只涟漪兽。你刚说的，我接着听。"
 
 
+def _retired_claim(text: str) -> bool:
+    """Retired-world names. 摆渡人 alone is a film title or a generic noun."""
+    blob = text or ""
+    return any(mark in blob for mark in RETIRED_MARKS if mark != "摆渡人")
+
+
 def off_persona_sentence(sentence: str) -> bool:
     """A sentence that makes olo someone else, or gives the water-drop a limb."""
     text = sentence or ""
     if _AI_CLAIM.search(text) and not _NEGATION.search(text):
         return True
-    if mentions_retired(text):
+    if _retired_claim(text):
         if _NEGATION.search(text) and _REAL_SELF.search(text):
             return False
         return True

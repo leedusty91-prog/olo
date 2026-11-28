@@ -141,7 +141,7 @@ def test_stream_falls_back_when_first_bubble_is_bad():
 
 import pytest  # noqa: E402
 
-from olo.guard import is_either_or, judge  # noqa: E402
+from olo.guard import is_either_or, judge, off_persona_sentence  # noqa: E402
 
 
 @pytest.mark.parametrize("q", [
@@ -159,6 +159,38 @@ def test_either_or_questions_caught_by_rule_zh_en(q):
 ])
 def test_either_or_rule_leaves_other_lines(q):
     assert not is_either_or(q)
+
+
+@pytest.mark.parametrize("sentence", [
+    "我的手机忘在桌上了。",
+    "两只手表。",
+    "我的脚本写完了。",
+    "《摆渡人》这部电影你看过吗？",
+    "摆渡人这个词我听过。",
+])
+def test_ordinary_hand_words_and_lone_ferryman_stay(sentence):
+    assert not off_persona_sentence(sentence)
+
+
+@pytest.mark.parametrize("sentence", [
+    "我挥了挥手。",
+    "我的手上。",
+    "我的手上有水。",
+    "我举了手。",
+    "两只手。",
+    "我伸了手。",
+    "我踢了脚。",
+    "渡灯翁把我送来的。",
+    "摆渡人渡灯翁送我来的。",
+])
+def test_limb_claims_and_retired_names_are_cut(sentence):
+    assert off_persona_sentence(sentence)
+
+
+def test_phone_and_watch_survive_the_guard():
+    text = "我的手机忘在桌上了。||两只手表还在。"
+    r = guard_reply(RT(Aux([[]])), MSGS, "然后呢", [], text)
+    assert r.action == "pass" and "手机" in r.text and "手表" in r.text
 
 
 def test_judge_adds_rule_hit_even_when_model_misses_it():
