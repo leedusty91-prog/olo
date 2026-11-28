@@ -555,7 +555,8 @@ export function mountWorld(host, p, { api, onOpenChat, debug = false, lastUserTe
       else {
         let moved = false, base = Math.atan2(dy, dx);
         for (const off of [0, 0.5, -0.5, 1, -1, 1.5, -1.5]) { const nx = D.x + Math.cos(base + off) * sp, ny = D.y + Math.sin(base + off) * sp; if (walkable(nx, ny)) { D.x = nx; D.y = ny; moved = true; break; } }
-        if (!moved || ++D.stuck > 900) { D.goal = null; if (D.task && (d < 1.4 || D.task.act === "door")) arrived(); else { endTask(false); setMode("idle"); say("过不去～", 70); } }
+        if (moved) D.stuck = 0;
+        else if (++D.stuck > 900) { D.goal = null; if (D.task && (d < 1.4 || D.task.act === "door")) arrived(); else { endTask(false); setMode("idle"); say("过不去～", 70); } }
         D.dir = dx - dy >= 0 ? 1 : -1; D.hop += 0.12;
       }
     } else if (D.mode === "act" && D.task) tickAct();
