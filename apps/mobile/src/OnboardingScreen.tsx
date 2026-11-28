@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { Character } from "./Character";
-import { Settings, updatePersona } from "./api";
+import { Settings, completeOnboarding } from "./api";
 import { deviceTimeZone } from "./daytime";
 import { saveOnboarded } from "./onboarding";
 import { colors, spacing } from "./theme";
@@ -24,9 +24,12 @@ export function OnboardingScreen({
     setBusy(true);
     setError(undefined);
     try {
-      const timezone = deviceTimeZone();
-      const user_nickname = nickname.trim() || undefined;
-      if (timezone || user_nickname) await updatePersona(settings, { timezone, user_nickname });
+      await completeOnboarding(settings, {
+        name: "olo",
+        form: "buddy",
+        user_nickname: nickname.trim() || undefined,
+        timezone: deviceTimeZone(),
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "连不上，稍后再试");
       setBusy(false);
@@ -55,7 +58,7 @@ export function OnboardingScreen({
       />
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <Pressable style={styles.primary} onPress={finish} disabled={busy}>
-        <Text style={styles.primaryText}>{busy ? "点灯中…" : "开始聊天"}</Text>
+        <Text style={styles.primaryText}>{busy ? "镜面打开了…" : "开始聊天"}</Text>
       </Pressable>
     </ScrollView>
   );

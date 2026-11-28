@@ -69,9 +69,11 @@ type Props = {
   oloHere: boolean;
   /** 往聊天条上报一句 olo 的话 */
   onLine?: (text: string) => void;
+  /** 瘦身演示没有明信片接口，就不做出门 */
+  trips?: boolean;
 };
 
-export function Nook({ settings, sky, dock, top, appearance, mood, oloHere, onLine }: Props) {
+export function Nook({ settings, sky, dock, top, appearance, mood, oloHere, onLine, trips = true }: Props) {
   const { width, height } = useWindowDimensions();
   const reduced = useReduced();
   const K = Math.max(3, Math.round(width / 98));
@@ -239,7 +241,7 @@ export function Nook({ settings, sky, dock, top, appearance, mood, oloHere, onLi
       <Hot id="nook-book" label="书架上发光的书" style={px(g.book, 4)} onPress={readBook} />
       <Hot id="nook-bowl" label="小碗" style={px(g.bowl, 4)} onPress={sniff} />
       <Hot id="nook-lamp" label="灯笼" style={px(g.lamp, 2)} onPress={toggleLamp} />
-      <Hot id="nook-door" label={away ? "olo 出门了" : "门：让 olo 出门转转"} style={px(g.door.box, 2)} onPress={door} />
+      {trips ? <Hot id="nook-door" label={away ? "olo 出门了" : "门：让 olo 出门转转"} style={px(g.door.box, 2)} onPress={door} /> : null}
       {st.loreRead < loreIdx ? <Badge text="新的一页" x={ox + (g.book.x + 3) * K} y={(g.book.y - 4) * K} /> : null}
       {st.plant.watered < today ? <Sparkle x={ox + (g.pot.x + 8) * K} y={(g.pot.y - 10) * K} reduced={reduced} /> : null}
 

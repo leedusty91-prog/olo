@@ -5,7 +5,7 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 import type { WebViewNavigation } from "react-native-webview";
 
-import type { Settings } from "./api";
+import { connectSettings, type Settings } from "./api";
 import { SettingsScreen, loadSettings, saveSettings } from "./SettingsScreen";
 
 const BG = "#f6ead2";
@@ -17,6 +17,8 @@ function originOf(url: string): string {
 
 /** 在页面脚本运行前把 token 写进网页的 localStorage（不进 URL，不进日志）。 */
 export function bootScript(token: string): string {
+  // 访客演示不往网页里写 token：网页自己用 X-Olo-Guest。空字符串也不要覆盖已经存过的密钥。
+  if (!token) return "window.OLO_NATIVE_SHELL=true;true;";
   return `(function(){try{localStorage.setItem("olo.token", ${JSON.stringify(JSON.stringify(token))});}catch(e){}window.OLO_NATIVE_SHELL=true;})();true;`;
 }
 
@@ -31,14 +33,20 @@ export function WebShell() {
 function ShellRoot() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [editing, setEditing] = useState(false);
+  const [settingsError, setSettingsError] = useState<string>();
+  const [connecting, setConnecting] = useState(false);
   const [failed, setFailed] = useState(false);
   const [canGoBack, setCanGoBack] = useState(false);
   const ref = useRef<WebView>(null);
 
   useEffect(() => {
-    loadSettings().then((s) => {
-      setSettings(s);
-      setEditing(!s.baseUrl || !s.token);
+    loadSettings().then(async (s) => {
+      let next = s;
+      if (s.baseUrl) {
+        try { next = await connectSettings(s); await saveSettings(next); } catch { /* 离线：用上次记下的 */ }
+      }
+      setSettings(next);
+      setEditing(!next.baseUrl || (!next.token && !next.guest));
     });
   }, []);
 
@@ -70,7 +78,23 @@ function ShellRoot() {
         <StatusBar style="dark" />
         <SettingsScreen
           initial={settings}
-          onDone={async (next) => { await saveSettings(next); setSettings(next); setFailed(false); setEditing(false); }}
+          error={settingsError}
+          busy={connecting}
+          onDone={async (draft) => {
+            setConnecting(true);
+            setSettingsError(undefined);
+            try {
+              const next = await connectSettings(draft);
+              await saveSettings(next);
+              setSettings(next);
+              setFailed(false);
+              setEditing(false);
+            } catch (err) {
+              setSettingsError(err instanceof Error ? err.message : "连不上");
+            } finally {
+              setConnecting(false);
+            }
+          }}
         />
       </SafeAreaView>
     );

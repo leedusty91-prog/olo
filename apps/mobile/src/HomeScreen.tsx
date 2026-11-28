@@ -23,6 +23,7 @@ import { Character } from "./Character";
 import { Nook } from "./Nook";
 import {
   Appearance,
+  authHeaders,
   ChatMessage,
   MAX_VOICE_MS,
   MEMORY_BANNER,
@@ -67,7 +68,7 @@ export function HomeScreen({
   const startedAt = useRef(0);
   const soundRef = useRef<Audio.Sound | null>(null);
   const listRef = useRef<ScrollView>(null);
-  const [voiceOn, setVoiceOn] = useState(true);
+  const [voiceOn, setVoiceOn] = useState(!settings.slim);
   const [speaking, setSpeaking] = useState(false);
   const [appearance, setAppearance] = useState<Appearance>();
   const [userTz, setUserTz] = useState<string>();
@@ -172,7 +173,7 @@ export function HomeScreen({
       }
       const url = `${settings.baseUrl.replace(/\/$/, "")}/v1/messages/${messageId}/audio`;
       const { sound } = await Audio.Sound.createAsync(
-        { uri: url, headers: { Authorization: `Bearer ${settings.token}` } },
+        { uri: url, headers: authHeaders(settings) },
         { shouldPlay: true },
       );
       soundRef.current = sound;
@@ -186,7 +187,7 @@ export function HomeScreen({
   }
 
   async function playVoice(text: string) {
-    if (!voiceOn || !text.trim()) return;
+    if (!voiceOn || settings.slim || !text.trim()) return;
     try {
       await Audio.setAudioModeAsync({
         allowsRecordingIOS: false,
@@ -324,18 +325,22 @@ export function HomeScreen({
   }
 
   const menu = [
-    { k: "notebook", ico: "✎", label: "日记", run: () => onNavigate?.("notebook") },
-    { k: "insights", ico: "☼", label: "洞察 · 心情", run: () => onNavigate?.("insights") },
-    { k: "garden", ico: "✿", label: "花园", run: () => onNavigate?.("garden") },
-    { k: "profile", ico: "◆", label: "我的 · 商店", run: () => onNavigate?.("profile") },
-    { k: "voice", ico: voiceOn ? "♪" : "×", label: voiceOn ? "语音：开" : "语音：关", run: () => { if (voiceOn) { soundRef.current?.stopAsync().catch(() => undefined); setSpeaking(false); } setVoiceOn(!voiceOn); } },
-    { k: "settings", ico: "⚙", label: "设置", run: onOpenSettings },
+    ...(settings.slim ? [] : [
+      { k: "notebook", ico: "✎", label: "olo 的日记", run: () => onNavigate?.("notebook") },
+      { k: "insights", ico: "☼", label: "olo 记住的心情", run: () => onNavigate?.("insights") },
+      { k: "garden", ico: "✿", label: "倒影小镇", run: () => onNavigate?.("garden") },
+      { k: "profile", ico: "◆", label: "给 olo 换个样子", run: () => onNavigate?.("profile") },
+    ]),
+    ...(settings.slim ? [] : [
+      { k: "voice", ico: voiceOn ? "♪" : "×", label: voiceOn ? "语音：开" : "语音：关", run: () => { if (voiceOn) { soundRef.current?.stopAsync().catch(() => undefined); setSpeaking(false); } setVoiceOn(!voiceOn); } },
+    ]),
+    { k: "settings", ico: "⚙", label: "镜子的地址", run: onOpenSettings },
   ];
   const mood = speaking ? "speaking" : thinking ? "thinking" : listening ? "listening" : "idle";
   const open = sheet !== "min";
   return (
     <View style={[styles.root, { backgroundColor: "#2a1422" }]}>
-      <Nook settings={settings} sky={sky} dock={SNAP.min} top={insets.top + 56} appearance={appearance} mood={mood} oloHere={!open} onLine={setNookLine} />
+      <Nook settings={settings} sky={sky} dock={SNAP.min} top={insets.top + 56} appearance={appearance} mood={mood} oloHere={!open} onLine={setNookLine} trips={!settings.slim} />
       <View style={{ paddingTop: insets.top, paddingHorizontal: spacing.md }} pointerEvents="box-none">
         <View style={styles.header}>
         <View style={[styles.statusPill, pixelBubble]}>
@@ -487,7 +492,7 @@ export function HomeScreen({
         <View style={StyleSheet.absoluteFill} testID="menu">
           <Pressable style={styles.scrim} onPress={() => setMenuOpen(false)} accessibilityLabel="关闭菜单" testID="menu-scrim" />
           <View style={[styles.drawer, pixelBox, { top: insets.top + spacing.sm + TOUCH + spacing.xs }]}>
-            <Text style={styles.drawerTitle}>菜单</Text>
+            <Text style={styles.drawerTitle}>olo</Text>
             {menu.map((m) => (
               <Pressable key={m.k} testID={`menu-${m.k}`} accessibilityRole="button" onPress={() => { tap("select"); if (m.k !== "voice") setMenuOpen(false); m.run(); }} style={({ pressed }) => [styles.menuItem, pressed && styles.menuItemOn]}>
                 <Text style={styles.menuIco}>{m.ico}</Text>

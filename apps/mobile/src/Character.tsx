@@ -1,4 +1,5 @@
-// olo 角色：与网页同一套像素形态（麻薯 / 云朵 / 微光），帧图由 scripts/gen_mobile_sprites.py 从 web/pixel.js 渲染。
+// olo 角色：与网页同一只涟漪兽。帧图由 scripts/gen_mobile_sprites.py 从 web/pixel.js 渲染。
+// 目前只有月光薄荷 / 雾蓝 / 薰衣草三套帧图；其余颜色先用月光薄荷，免得画成另一只生物。
 import { useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
