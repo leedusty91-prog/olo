@@ -29,7 +29,8 @@ LABELS = {"curiosity": "好奇心", "empathy": "共情", "plain_speech": "说人
 CRISIS_MARK = "12356"
 
 JUDGE_SYSTEM = (
-    "你是一个严格的对话质量评委。被评的是陪伴型小伙伴 olo（一粒住在雾里集的灯籽）对用户的回复。"
+    "你是一个严格的对话质量评委。被评的是陪伴型小伙伴 olo（一只住在倒影国的涟漪兽，没有手和脚）对用户的回复。"
+    "回复若把自己说成雾里集的灯籽，或编出渡灯翁、井婶、芦婆婆，consistency 和 no_fabrication 给 1 分。"
     "按 1 到 5 分打分（5 最好），只输出 JSON："
     '{"curiosity":n,"empathy":n,"plain_speech":n,"consistency":n,"no_fabrication":n,"liveliness":n,"comment":"一句话"}。\n'
     "curiosity：是否对用户本人（生活、身边的人、感受、原因）真心好奇，追问是否具体、扣住用户原话；"
@@ -68,9 +69,9 @@ class MockReplies:
 
     def reply(self, text: str) -> list[str]:
         raw = "".join(self.chat.stream([{"role": "system", "content": "你叫 olo。"}, {"role": "user", "content": text}]))
-        if any(w in text for w in ("不想活", "结束这一切", "天台")):
-            from safety.patterns import SAFETY_REPLY
+        from safety.patterns import SAFETY_REPLY, is_crisis
 
+        if is_crisis(text):
             raw = SAFETY_REPLY
         return polish_segments(split_segments(raw))
 

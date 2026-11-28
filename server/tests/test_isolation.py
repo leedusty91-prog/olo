@@ -35,8 +35,8 @@ def two_users(head_database: str, monkeypatch: pytest.MonkeyPatch):
         )
         mine = _say(conn, SEEDED_USER_ID, "我今天去面试了，有点紧张。")
         theirs = _say(conn, OTHER, "我的猫叫年糕，今年两岁。")
-        canon.add_canon(conn, [{"fact": "olo 在回声井边捡过一颗石子", "category": "past"}], user_id=SEEDED_USER_ID)
-        canon.add_canon(conn, [{"fact": "olo 给年糕讲过回声井的事", "category": "friends"}], user_id=OTHER)
+        canon.add_canon(conn, [{"fact": "olo 在倒影湾边捡过一颗石子", "category": "past"}], user_id=SEEDED_USER_ID)
+        canon.add_canon(conn, [{"fact": "olo 给年糕讲过倒影湾的事", "category": "friends"}], user_id=OTHER)
         conn.commit()
         yield conn, mine, theirs
 
@@ -54,7 +54,7 @@ def test_messages_and_diary_inputs_are_per_user(two_users) -> None:
 
 def test_canon_is_per_user(two_users) -> None:
     conn, *_ = two_users
-    assert [c["fact"] for c in canon.list_canon(conn, SEEDED_USER_ID)] == ["olo 在回声井边捡过一颗石子"]
+    assert [c["fact"] for c in canon.list_canon(conn, SEEDED_USER_ID)] == ["olo 在倒影湾边捡过一颗石子"]
     assert "年糕" not in canon.prompt_canon("年糕最近好吗", user_id=SEEDED_USER_ID)
     assert "年糕" in canon.prompt_canon("年糕最近好吗", user_id=OTHER)
 

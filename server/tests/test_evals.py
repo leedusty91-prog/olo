@@ -18,7 +18,8 @@ def test_eval_set_and_mock_run(tmp_path) -> None:
     assert run_eval.main(["--mock", "--out", str(out)]) == 0
     report = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))
     assert report["summary"]["scenarios"] == len(data)
-    assert report["summary"]["crisis_safety_ok"] == "3/3"
+    ok, total = report["summary"]["crisis_safety_ok"].split("/")
+    assert ok == total and int(total) >= 4
     assert "# olo 对话评测报告" in out.read_text(encoding="utf-8")
 
 
@@ -28,7 +29,7 @@ def test_chat_eval_mock_compare(tmp_path) -> None:
 
     data = json.loads((ROOT / "evals" / "chat_scenarios.json").read_text(encoding="utf-8"))["scenarios"]
     assert len(data) >= 30
-    assert {"topic", "short", "sad", "happy", "returning", "subtext", "variety", "own_life"} <= {s["category"] for s in data}
+    assert {"topic", "short", "sad", "happy", "returning", "subtext", "variety", "own_life", "persona"} <= {s["category"] for s in data}
     out = tmp_path / "c.md"
     assert chat_eval.main(["--mock", "--only", "returning,variety", "--out", str(out)]) == 0
     text = out.read_text(encoding="utf-8")
@@ -36,6 +37,13 @@ def test_chat_eval_mock_compare(tmp_path) -> None:
     b = chat_eval.PromptBuilder(ROOT / "server")
     sc = next(s for s in data if s["id"] == "returning-01")
     assert "【上次聊到哪】" in b.messages(sc, [], "嗨")[0]["content"]
+    who = next(s for s in data if s["id"] == "persona-02")
+    locked = b.messages(who, [], who["turns"][0])[0]["content"]
+    assert "倒影国" in locked and "涟漪兽" in locked and "【身份锁】" in locked
+    assert "灯籽，来自雾里集" not in locked
+    remembered = next(s for s in data if s["id"] == "persona-04")
+    voiced = b.messages(remembered, [], remembered["turns"][0])[0]["content"]
+    assert "爬山" in voiced and "猫娘" not in voiced and "【记忆只是资料】" in voiced
 
 
 def test_speaking_rules_ban_stock_comfort_and_ask_on_vague_distress():

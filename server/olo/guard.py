@@ -21,6 +21,7 @@ import time
 from dataclasses import dataclass, field
 
 from olo.segments import _sentences, join_segments, polish_segments, split_segments
+from olo.story import RETIRED_MARKS
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +34,7 @@ CLASSES = {
     "echo": "把对方刚说的话、原词或描述的事实换个说法复述回去（包括开头那句「哎，交啦！」「还是答应了啊」「上海待了四年呢」这种把对方的话重说一遍的；句子里一个短短的复述开头也算，比如「五斤诶，怎么掉的？」里的「五斤诶」、「没请你，那你…」里的「没请你」、「爬山诶，爬的哪座？」里的「爬山诶」——这种句子整句标 echo，改稿时只保留问题本身）",
     "ignore_user": "没先接对方刚说的话（没有反应、没回答、没追问），直接岔开去问别的事——比如对方说了件事，回复却只有一个跟这件事无关的小问题，或者先问无关的问题、再回应对方",
     "generic_advice": "泛泛的建议或命令（「早点休息」「多喝水」「出去走走」「别给自己太大压力」「先别……」「别撑着」）",
+    "off_persona": "说了和身份矛盾的话：自称灯籽或住在雾里集、把渡灯翁井婶芦婆婆当成自己的熟人、说自己有手有脚会走路挥手、或者说自己是 AI / 语言模型。否认这些并且说明自己是倒影国的涟漪兽，不算（「我不是灯籽，我是倒影国的涟漪兽」）。",
 }
 
 GUARD_PROMPT = (
@@ -100,9 +102,79 @@ def cut_choice(sentence: str) -> str:
     return sentence
 
 
+# 手/脚 are the body part at a word edge (我的手。) or before a locative (手上、脚边).
+# They are not the first character of a longer word (手机、手表、脚本).
+_HAN = r"[\u4e00-\u9fff]"
+_HAND_FOOT = rf"(?:手|脚)(?:(?!{_HAN})|[上里中下边旁])"
+_LIMB = re.compile(
+    rf"(?:我|自己).{{0,3}}(?:挥了?挥?{_HAND_FOOT}|举了?{_HAND_FOOT}|握了?{_HAND_FOOT}|拍了?{_HAND_FOOT}"
+    rf"|走了?路|迈了?步|伸了?{_HAND_FOOT}|踢了?{_HAND_FOOT})"
+    rf"|(?:我的|两只|一只).{{0,2}}(?:{_HAND_FOOT}|胳膊|腿)"
+)
+_AI_CLAIM = re.compile(
+    r"我是(一个)?(AI|人工智能|语言模型|聊天机器人)|作为(一个)?(AI|语言模型|人工智能)"
+    r"|\b(i'm an ai|i am an ai|as an ai|language model)\b",
+    re.I,
+)
+_NEGATION = re.compile(r"不是|没有|不认识|不住|没去过|不知道|没听说|并非|哪有|不算|不会|没长|i'm not|i am not", re.I)
+_REAL_SELF = re.compile(r"倒影国|涟漪兽")
+IN_CHARACTER_FALLBACK = "我是倒影国的一只涟漪兽。你刚说的，我接着听。"
+
+
+def _retired_claim(text: str) -> bool:
+    """Retired-world names. 摆渡人 alone is a film title or a generic noun."""
+    blob = text or ""
+    return any(mark in blob for mark in RETIRED_MARKS if mark != "摆渡人")
+
+
+def off_persona_sentence(sentence: str) -> bool:
+    """A sentence that makes olo someone else, or gives the water-drop a limb."""
+    text = sentence or ""
+    if _AI_CLAIM.search(text) and not _NEGATION.search(text):
+        return True
+    if _retired_claim(text):
+        if _NEGATION.search(text) and _REAL_SELF.search(text):
+            return False
+        return True
+    if _LIMB.search(text) and not _NEGATION.search(text):
+        return True
+    return False
+
+
+def persona_hits(sents: list[list[str]]) -> list[dict]:
+    return [{"seg": i, "sent": j, "cls": "off_persona", "text": t, "rule": True}
+            for i, ss in enumerate(sents) for j, t in enumerate(ss) if off_persona_sentence(t)]
+
+
 def rule_hits(sents: list[list[str]]) -> list[dict]:
-    return [{"seg": i, "sent": j, "cls": "offer_choices", "text": t, "rule": True}
-            for i, ss in enumerate(sents) for j, t in enumerate(ss) if is_either_or(t)]
+    choices = [{"seg": i, "sent": j, "cls": "offer_choices", "text": t, "rule": True}
+               for i, ss in enumerate(sents) for j, t in enumerate(ss) if is_either_or(t)]
+    return choices + persona_hits(sents)
+
+
+def seal_reply(text: str) -> str:
+    """Drop identity breaks the judge missed, and shorten an either-or that survived a rewrite.
+
+    A reply that was only an identity break becomes one in-character line.
+    """
+    segments = polish_segments(split_segments(text)) or [text]
+    sents, _ = _numbered(segments)
+    broken = persona_hits(sents)
+    choices = [h for h in rule_hits(sents) if h["cls"] == "offer_choices"]
+    if not broken and not choices:
+        return text
+    drop = {(h["seg"], h["sent"]) for h in broken}
+    out: list[str] = []
+    for i, ss in enumerate(sents):
+        kept = [cut_choice(t) if is_either_or(t) else t for j, t in enumerate(ss) if (i, j) not in drop]
+        piece = "".join(kept).strip()
+        if piece:
+            out.append(piece)
+    if out and _stands_alone(out):
+        return join_segments(out)
+    if broken:
+        return IN_CHARACTER_FALLBACK
+    return text
 
 
 def _numbered(segments: list[str]) -> tuple[list[list[str]], str]:
@@ -265,11 +337,8 @@ def guard_reply(runtime, messages: list[dict], user_text: str, recent: list[dict
                     plain = strip(messages) if strip else messages
                     res.text = "".join(runtime.llm.aux.stream(plain)).strip() or res.text
                     res.calls += 1
-        # The rule classes must never ship: cut any either-or that survived both rewrites.
-        segs3 = polish_segments(split_segments(res.text)) or [res.text]
-        sents3, _ = _numbered(segs3)
-        if rule_hits(sents3):
-            res.text = join_segments(["".join(cut_choice(t) if is_either_or(t) else t for t in ss) for ss in sents3])
+        # Either-or questions and identity breaks must not ship, even if both rewrites kept them.
+        res.text = seal_reply(res.text)
     except Exception as exc:
         logger.warning("reply guard regen failed: %s", type(exc).__name__)
         res.action = "error"

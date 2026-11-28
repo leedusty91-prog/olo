@@ -26,13 +26,13 @@ def test_prompt_asks_for_bubbles_and_gradual_lore() -> None:
 
 def test_canon_selection_core_plus_relevant() -> None:
     facts = [{"fact": f, "entities": e} for f, e in [
-        ("olo 是渡灯翁在一个下雨的早上捞上船的", ["渡灯翁"]),
-        ("olo 最怕井婶腌萝卜的味道", ["井婶"]),
-        ("olo 在花园东边埋了一颗像月亮的石子", ["石子"]),
-        ("olo 和小栗打赌谁先开花，olo 输了", ["小栗"]),
-        ("olo 教豆灯认过回家的路", ["豆灯"]),
+        ("olo 是光鱼在一个倒雨的早上捞进倒影湾的", ["光鱼"]),
+        ("olo 觉得小水洼走得很慢", ["小水洼"]),
+        ("olo 在倒影湾边埋了一颗像月亮的石子", ["石子"]),
+        ("olo 和双月台上的涟漪比过大小，olo 输了", ["双月台"]),
+        ("olo 教光鱼认过回家的水路", ["光鱼"]),
     ]]
-    picked = canon.select_canon(facts, "你和小栗后来还联系吗", core=2, k=2)
+    picked = canon.select_canon(facts, "你和双月台后来还去吗", core=2, k=2)
     assert picked[:2] == [facts[0]["fact"], facts[1]["fact"]]
     assert facts[3]["fact"] in picked
     assert facts[4]["fact"] not in picked
@@ -46,27 +46,31 @@ def test_canon_store_extract_and_inject(head_database: str, monkeypatch: pytest.
 
     def fake_extract(user_text, reply, existing):
         seen.append(list(existing))
-        return [{"fact": "olo 小时候被井婶从回声井边抱回来过", "category": "past", "entities": ["井婶", "回声井"]},
-                {"fact": "", "category": "x"}]
+        return [
+            {"fact": "olo 被光鱼从倒影湾捞起来过", "category": "past", "entities": ["光鱼", "倒影湾"]},
+            {"fact": "olo 小时候被井婶从回声井边抱回来过", "category": "past", "entities": ["井婶", "回声井"]},
+            {"fact": "", "category": "x"},
+        ]
 
     monkeypatch.setattr(canon, "EXTRACTOR", fake_extract)
     with psycopg.connect(head_database) as conn:
         conn.execute("DELETE FROM olo_canon")
-    assert canon.extract_and_store("你小时候呢？", "我小时候老趴在回声井边，被井婶抱回来过。", uuid.uuid4()) == 1
-    # same fact again is not duplicated, and existing canon is passed to the extractor (consistency guard)
-    assert canon.extract_and_store("再说说", "我说过嘛，井婶抱我回来的。") == 0
-    assert seen[1] == ["olo 小时候被井婶从回声井边抱回来过"]
+    assert canon.extract_and_store("你小时候呢？", "我小时候在倒影湾，被光鱼捞起来过。", uuid.uuid4()) == 1
+    # same fact again is not duplicated, and the retired 井婶 fact is never stored
+    assert canon.extract_and_store("再说说", "我说过嘛，光鱼把我捞起来的。") == 0
+    assert seen[1] == ["olo 被光鱼从倒影湾捞起来过"]
     # replies that say nothing about olo skip the LLM call entirely
     assert canon.extract_and_store("嗯", "好的。") == 0 and len(seen) == 2
-    block = canon.prompt_canon("井婶是谁？")
-    assert "olo 小时候被井婶从回声井边抱回来过" in block
-    system = assemble(Persona(stable_card="你叫 olo。"), [], None, None, "井婶是谁？", [], canon=block)[0]["content"]
-    assert "不能说出矛盾" in system and "回声井" in system
+    block = canon.prompt_canon("光鱼是谁？")
+    assert "olo 被光鱼从倒影湾捞起来过" in block and "井婶" not in block and "回声井" not in block
+    system = assemble(Persona(stable_card="你叫 olo。"), [], None, None, "光鱼是谁？", [], canon=block)[0]["content"]
+    assert "不能说出矛盾" in system and "倒影湾" in system
+    assert "抱回来" not in system and "回声井" not in system
     with psycopg.connect(head_database) as conn:
         story = canon.list_canon(conn)
         # canon is olo's own; it never lands in the user-memory audit table
         assert conn.execute("SELECT count(*) FROM memory_write_audit WHERE user_message_id IS NULL").fetchone()[0] == 0
-    assert [s["fact"] for s in story] == ["olo 小时候被井婶从回声井边抱回来过"]
+    assert [s["fact"] for s in story] == ["olo 被光鱼从倒影湾捞起来过"]
 
 
 def test_story_endpoint(head_database: str, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -89,7 +93,11 @@ def test_story_endpoint(head_database: str, monkeypatch: pytest.MonkeyPatch) -> 
 def test_chat_meta_facts_are_dropped() -> None:
     assert canon._about_chat({"fact": "olo没有跟用户提过什么好朋友"})
     assert canon._about_chat({"fact": "olo 和你一起看过海"})
-    assert not canon._about_chat({"fact": "olo和小栗是同一批凝出来的灯籽"})
+    assert not canon._about_chat({"fact": "olo和小水洼比过谁更慢"})
+    from olo.story import mentions_retired
+
+    assert mentions_retired("olo和小栗是同一批凝出来的灯籽")
+    assert not mentions_retired("olo和小水洼比过谁更慢")
 
 
 def test_web_assets_revalidate(monkeypatch: pytest.MonkeyPatch) -> None:

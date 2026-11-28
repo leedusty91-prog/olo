@@ -1,5 +1,7 @@
 # olo 聊天提示词评测
 
+> 这是一次历史跑分。当时评测脚本塞进 prompt 的还是退役的「雾里集灯籽」卡，所以下面有些回复会提到雾里集、井婶、芦婆婆。那些不是现在的人设。当前卡是倒影国的涟漪兽，见 `docs/character.md` 和 `server/olo/story.py`。
+
 - 场景数：33
 - 版本 `fbfb8f3`：deepseek-flash（思考：enabled）
 - 版本 `WORKTREE`：deepseek-flash（思考：enabled）

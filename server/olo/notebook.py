@@ -148,7 +148,10 @@ def _persona_card(conn) -> tuple[str, str]:
     ).fetchone()
     if row is None:
         return "", "olo"
+    from olo.story import effective_card
+
     name, card = row
+    card = effective_card(card)
     name = (name or "").strip() or "olo"
     if name != "olo":
         card += f"\n用户给你取的名字是「{name}」，自称时用这个名字（你仍是倒影国的涟漪兽 olo）。"
