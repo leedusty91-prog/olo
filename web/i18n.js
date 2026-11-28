@@ -82,7 +82,7 @@ export function localize(root) {
     else localize(n);
   }
 }
-if (typeof MutationObserver !== "undefined" && typeof document !== "undefined") {
+if (current !== "zh-CN" && typeof MutationObserver !== "undefined" && typeof document !== "undefined") {
   const start = () => {
     localize(document.body);
     new MutationObserver((list) => {

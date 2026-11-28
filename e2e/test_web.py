@@ -131,7 +131,7 @@ def test_story_onboarding_then_streaming_chat(page: Page, base: str, shot) -> No
 
 
 def test_skip_story_on_mobile_viewport(browser, base: str, fresh_account) -> None:
-    ctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, locale="zh-CN")
     page = ctx.new_page()
     page.goto(f"{base}/app/?embed=1&nofilm=1")
     page.get_by_test_id("skip-story").click()
@@ -176,7 +176,7 @@ def test_skip_story_on_mobile_viewport(browser, base: str, fresh_account) -> Non
 
 
 def test_rejects_wrong_token(browser, base: str) -> None:
-    ctx = browser.new_context()
+    ctx = browser.new_context(locale="zh-CN")
     page = ctx.new_page()
     page.route("**/app/config.js", lambda r: r.fulfill(
         body='window.OLO_CONFIG={"apiBase":"","token":"wrong"};', content_type="application/javascript"))
@@ -546,7 +546,7 @@ def test_room_scene_tap_throw_and_back_to_chat(page: Page, base: str, shot) -> N
 
 
 def test_stage_reduced_motion(browser, base: str) -> None:
-    ctx = browser.new_context(reduced_motion="reduce")
+    ctx = browser.new_context(reduced_motion="reduce", locale="zh-CN")
     page = ctx.new_page()
     _ready(page, base, "world=1")
     page.get_by_test_id("room-toggle").click()
@@ -624,6 +624,8 @@ def test_world_plant_find_fish_feed_ball(page: Page, base: str) -> None:
     x, y = page.evaluate("() => { const f = window.__oloWorld.finds()[0]; return window.__oloWorld.w2s(f.x, f.y, 2); }")
     page.mouse.click(x, y)
     page.wait_for_function(f"() => +document.querySelector('[data-testid=room]').dataset.tokens > {t0}", timeout=12_000)
+    # 今天的收集物可能把 olo 留在码头走不到的格子上；钓鱼只要求能从岸边开始。
+    page.evaluate("() => { const W = window.__oloWorld; W.D.goal = null; W.D.task = null; W.D.x = 7.2; W.D.y = 6.2; W.D.mode = 'idle'; }")
     # 钓鱼：咬钩时点屏幕
     page.get_by_test_id("spot-dock").dispatch_event("click")
     expect(w).to_have_attribute("data-act", "fish", timeout=10_000)
@@ -758,7 +760,7 @@ def test_diary_clip_plays_and_saves(page: Page, base: str) -> None:
 
 
 def test_desktop_shows_phone_frame(browser, base: str) -> None:
-    ctx = browser.new_context(viewport={"width": 1280, "height": 820})
+    ctx = browser.new_context(viewport={"width": 1280, "height": 820}, locale="zh-CN")
     page = ctx.new_page()
     page.goto(f"{base}/app/")
     frame = page.locator("#olo-phone")
@@ -772,13 +774,13 @@ def test_desktop_shows_phone_frame(browser, base: str) -> None:
 
 
 def test_narrow_and_shell_not_framed(browser, base: str) -> None:
-    ctx = browser.new_context(viewport={"width": 390, "height": 844})
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, locale="zh-CN")
     page = ctx.new_page()
     page.goto(f"{base}/app/")
     page.wait_for_selector("#root", state="attached")
     assert page.locator("#olo-phone").count() == 0
     ctx.close()
-    ctx = browser.new_context(viewport={"width": 1280, "height": 820})
+    ctx = browser.new_context(viewport={"width": 1280, "height": 820}, locale="zh-CN")
     ctx.add_init_script("window.OLO_NATIVE_SHELL = true")
     page = ctx.new_page()
     page.goto(f"{base}/app/")
@@ -885,7 +887,7 @@ def test_world_photo_corner_walkable(page: Page, base: str, shot) -> None:
 
 def test_onboarding_film_in_phone_frame(browser, base: str, fresh_account) -> None:
     """首次相遇：手机框里先放像素开场片（代码实时画的 canvas，不是视频；时间在走、字幕跟着换，可跳过），放完自己进像素标题。"""
-    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, locale="zh-CN")
     page = ctx.new_page()
     page.goto(f"{base}/app/")
     page.locator("#olo-phone").wait_for(timeout=10000)
@@ -954,7 +956,7 @@ def test_world_photo_corner_daily_cap_toast(page: Page, base: str, shot) -> None
 
 def test_remeet_replays_film_then_title(browser, base: str, fresh_account) -> None:
     """设置里点「重新相遇」：账号已相遇过，也要从头再放开场片，然后回到像素标题（桌面手机框 iframe 内）。"""
-    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, locale="zh-CN")
     page = ctx.new_page()
     page.goto(f"{base}/app/?nofilm=1")
     page.locator("#olo-phone").wait_for(timeout=10000)

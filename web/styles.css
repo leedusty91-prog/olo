@@ -459,6 +459,7 @@ body.ob .btn:hover { animation: btn-wiggle 420ms steps(6); }
 /* 上架：AI 提示、举报回复、账号区 */
 .ai-notice { margin: 4px 8px 0; font-size: 11px; line-height: 1.4; color: #fff3dc; opacity: .75; text-align: center; text-shadow: 1px 1px 0 #2a1422; }
 .msg.assistant .report { margin-left: 4px; align-self: flex-end; background: none; border: 0; padding: 2px 4px; font-size: 12px; color: #fff3dc; opacity: .45; cursor: pointer; }
+.msg.assistant .report::before { content: "⚑"; }
 .msg.assistant .report:hover, .msg.assistant .report:focus-visible { opacity: 1; }
 .sheet .danger { color: #b8323a; border-color: #b8323a; }
 .sheet .small, .hint.small { font-size: 11px; }

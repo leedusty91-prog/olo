@@ -902,7 +902,7 @@ async function chatView(view) {
   };
   const reportable = (li, mid) => {
     if (!mid || !li || li.querySelector(".report")) return;
-    const b = h(`<button type="button" class="report" data-testid="report" aria-label="${esc(t("report.btn"))}" title="${esc(t("report.btn"))}">⚑</button>`);
+    const b = h(`<button type="button" class="report" data-testid="report" aria-label="${esc(t("report.btn"))}" title="${esc(t("report.btn"))}"></button>`);
     b.addEventListener("click", async () => {
       const why = prompt(t("report.ask"), "");
       if (why === null) return;
