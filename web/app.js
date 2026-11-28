@@ -11,6 +11,7 @@ import { openDiaryClip } from "./diary-clip.js?v=20261027a";
 import { sfx, ambient, isMuted, setMuted } from "./audio.js";
 import { mountOnboardFx, typeIn, juice } from "./onboard-fx.js?v=20261027a";
 import { mountFilm, FILM_LEN } from "./onboard-film.js";
+import { t, locale, setLocale, LOCALES } from "./i18n.js?v=20261128a";
 let obFx = null;
 
 const CFG = window.OLO_CONFIG || { apiBase: "", token: "" };
@@ -51,10 +52,10 @@ addEventListener("pointerdown", (e) => {
 }, true);
 
 // ---------- API ----------
-async function api(path, { method = "GET", body, accept } = {}) {
+async function api(path, { method = "GET", body, accept, headers = {} } = {}) {
   const res = await fetch(CFG.apiBase + path, {
     method,
-    headers: { ...(GUEST ? { "X-Olo-Guest": GUEST } : { Authorization: `Bearer ${state.token}` }), ...(body ? { "Content-Type": "application/json" } : {}), ...(accept ? { Accept: accept } : {}) },
+    headers: { ...(GUEST ? { "X-Olo-Guest": GUEST } : { Authorization: `Bearer ${state.token}` }), ...(body ? { "Content-Type": "application/json" } : {}), ...(accept ? { Accept: accept } : {}), ...headers },
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) {
@@ -445,11 +446,71 @@ async function onboarding({ replay = false } = {}) {
   return main(true);
 }
 
-async function askToken() {
-  if (GUEST) return;
-  const t = prompt("请输入 OLO_API_TOKEN（docker compose 演示默认 change-me-dev-token）", state.token || "");
-  if (t !== null) { state.token = t.trim(); LS.set("token", state.token); }
+let loggingIn = null;
+function login(force = false) {
+  if (GUEST || (state.token && !force)) return Promise.resolve();
+  if (loggingIn) return loggingIn;
+  loggingIn = new Promise((resolve) => {
+    const dlg = h(`
+      <dialog class="sheet px-box" data-testid="login">
+        <h3>${t("login.title")}</h3>
+        <label>${t("login.email")}<input class="field px-box" type="email" autocomplete="email" data-testid="login-email" /></label>
+        <button class="btn px-box" type="button" value="send" data-testid="login-send">${t("login.send")}</button>
+        <label hidden data-step="code">${t("login.code")}<input class="field px-box" inputmode="numeric" maxlength="6" autocomplete="one-time-code" data-testid="login-code" /></label>
+        <button class="btn px-box" type="button" value="verify" hidden data-step="code" data-testid="login-go">${t("login.go")}</button>
+        <p class="hint" data-testid="login-msg"></p>
+        <p class="hint small">${t("login.agree")}</p>
+        <details><summary>${t("login.dev")}</summary><input class="field px-box" data-testid="login-token" autocomplete="off" /><button class="btn ghost px-box" type="button" value="token">OK</button></details>
+      </dialog>`);
+    document.body.appendChild(dlg);
+    dlg.addEventListener("cancel", (e) => e.preventDefault());
+    dlg.showModal();
+    const msg = dlg.querySelector("[data-testid=login-msg]");
+    const email = dlg.querySelector("[data-testid=login-email]");
+    const done = (token) => {
+      state.token = token;
+      LS.set("token", state.token);
+      dlg.close();
+      resolve();
+    };
+    dlg.addEventListener("click", async (e) => {
+      const v = e.target.value;
+      if (!v) return;
+      msg.textContent = "";
+      try {
+        if (v === "send") {
+          const res = await fetch(CFG.apiBase + "/v1/auth/request-code", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email: email.value, locale: locale() }),
+          });
+          if (!res.ok) throw Object.assign(new Error("send"), { status: res.status });
+          dlg.querySelectorAll("[data-step=code]").forEach((el) => { el.hidden = false; });
+          msg.textContent = t("login.sent", { email: email.value.trim() });
+          dlg.querySelector("[data-testid=login-code]").focus();
+        }
+        if (v === "verify") {
+          const res = await fetch(CFG.apiBase + "/v1/auth/verify", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email: email.value, code: dlg.querySelector("[data-testid=login-code]").value, locale: locale() }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw Object.assign(new Error("verify"), { status: res.status });
+          done(data.token);
+        }
+        if (v === "token") {
+          const tk = dlg.querySelector("[data-testid=login-token]").value.trim();
+          if (tk) done(tk);
+        }
+      } catch (err) {
+        msg.textContent = err.status === 429 ? t("login.too_soon") : err.status === 400 ? t("login.bad_email") : t("login.bad_code");
+        sfx("error");
+      }
+    });
+    dlg.addEventListener("close", () => { dlg.remove(); if (!state.token) resolve(); });
+  }).finally(() => { loggingIn = null; });
+  return loggingIn;
 }
+async function askToken() { await login(true); }
 
 // ---------- 主界面 ----------
 let avatar, hero, room;
@@ -667,19 +728,32 @@ function settings() {
   const dlg = h(`
     <dialog class="sheet px-box">
       <h3>设置</h3>
-      ${GUEST ? "" : `<label>API Token<input class="field px-box" value="${esc(state.token)}" /></label>`}
+      <label>${t("settings.language")}<select class="field px-box" data-testid="settings-locale">${LOCALES.map(([v, n]) => `<option value="${v}" ${v === locale() ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+      ${GUEST ? "" : `<details><summary>${t("login.dev")}</summary><label>API Token<input class="field px-box" data-testid="settings-token" value="${esc(state.token)}" autocomplete="off" /></label></details>`}
       <label>你的昵称<input class="field px-box" maxlength="12" placeholder="留空就只用代词" data-testid="settings-nickname" /></label>
       <label>日记里怎么称呼你<select class="field px-box" data-testid="settings-gender">
         <option value="unspecified">TA（不想说）</option><option value="male">他（男生）</option><option value="female">她（女生）</option>
       </select></label>
       <label class="check" ${SLIM ? "hidden" : ""}><input type="checkbox" data-testid="settings-checkins" /> 让 olo 偶尔主动来找我<small>每天最多一次，23:00–08:00 不打扰</small></label>
+      ${GUEST ? "" : `<div class="row">
+        <button class="btn ghost px-box" type="button" value="export" data-testid="account-export">${t("settings.export")}</button>
+        <button class="btn ghost px-box danger" type="button" value="delete" data-testid="account-delete">${t("settings.delete")}</button>
+        <button class="btn ghost px-box" type="button" value="logout" data-testid="account-logout">${t("settings.logout")}</button>
+      </div>
+      <p class="hint small"><a href="/privacy?lang=${locale()}" target="_blank">${t("settings.privacy")}</a> · <a href="/terms?lang=${locale()}" target="_blank">${t("settings.terms")}</a></p>`}
       <div class="row">
         <button class="btn ghost px-box" value="reset" data-testid="reset">重新相遇</button>
         <button class="btn px-box" value="save">保存</button>
       </div>
     </dialog>`);
   document.body.appendChild(dlg); dlg.showModal();
-  const gsel = dlg.querySelector("select"), cbox = dlg.querySelector("[data-testid=settings-checkins]");
+  const gsel = dlg.querySelector("[data-testid=settings-gender]"), cbox = dlg.querySelector("[data-testid=settings-checkins]");
+  const lsel = dlg.querySelector("[data-testid=settings-locale]");
+  lsel.addEventListener("change", async () => {
+    setLocale(lsel.value);
+    try { await api("/v1/me/locale", { method: "PUT", body: { locale: lsel.value } }); } catch {}
+    location.reload();
+  });
   let checkins0 = null;
   if (!SLIM) api("/v1/proactive").then((r) => { checkins0 = !!r.enabled; cbox.checked = checkins0; }).catch(() => {});
   const nin = dlg.querySelector("[data-testid=settings-nickname]");
@@ -688,8 +762,35 @@ function settings() {
   dlg.addEventListener("click", async (e) => {
     const v = e.target.value;
     if (e.target.tagName === "SELECT" || e.target.tagName === "OPTION" || e.target.tagName === "INPUT" || e.target.closest?.("label")) return;
+    if (v === "export") {
+      try {
+        const data = await api("/v1/account/export");
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob); a.download = "olo-export.json"; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      } catch { sfx("error"); }
+      return;
+    }
+    if (v === "delete") {
+      const phrase = prompt(t("settings.delete.confirm"), "");
+      if (phrase !== "DELETE") return;
+      try {
+        await api("/v1/account", { method: "DELETE", headers: { "X-Confirm-Delete": "DELETE" } });
+        ["token", "profile", "session", "history"].forEach((k) => localStorage.removeItem("olo." + k));
+        location.reload();
+      } catch { sfx("error"); }
+      return;
+    }
+    if (v === "logout") {
+      try { await api("/v1/auth/logout", { method: "POST" }); } catch {}
+      ["token", "profile", "session", "history"].forEach((k) => localStorage.removeItem("olo." + k));
+      location.reload();
+      return;
+    }
     if (v === "save") {
-      if (!GUEST) { state.token = dlg.querySelector("input").value.trim(); LS.set("token", state.token); }
+      const tokenInput = dlg.querySelector("[data-testid=settings-token]");
+      if (!GUEST && tokenInput) { state.token = tokenInput.value.trim(); LS.set("token", state.token); }
       if (checkins0 !== null && cbox.checked !== checkins0) { try { await api("/v1/proactive", { method: "PUT", body: { enabled: cbox.checked } }); } catch {} }
       const persona = {};
       if (gender0 !== null && gsel.value !== gender0) persona.user_gender = gsel.value;
@@ -763,6 +864,7 @@ async function chatView(view) {
   const p = state.profile;
   view.innerHTML = `
     <div class="chat">
+      <p class="ai-notice" data-testid="ai-notice">${t("ai.notice")} ${t("ai.notice.crisis")}</p>
       <ol class="msgs" data-testid="messages" aria-live="polite"></ol>
       <form class="composer" data-testid="composer">
         <input class="field px-box" data-testid="chat-input" placeholder="跟 ${esc(p.name)} 说点什么…" autocomplete="off" maxlength="500" />
@@ -798,11 +900,28 @@ async function chatView(view) {
     list.appendChild(li); list.scrollTop = list.scrollHeight;
     return li.querySelector("span");
   };
+  const reportable = (li, mid) => {
+    if (!mid || !li || li.querySelector(".report")) return;
+    const b = h(`<button type="button" class="report" data-testid="report" aria-label="${esc(t("report.btn"))}" title="${esc(t("report.btn"))}">⚑</button>`);
+    b.addEventListener("click", async () => {
+      const why = prompt(t("report.ask"), "");
+      if (why === null) return;
+      try {
+        await api(`/v1/messages/${mid}/report`, { method: "POST", body: { reason: why } });
+        b.disabled = true; b.textContent = "✓"; b.title = t("report.done");
+      } catch { sfx("error"); }
+    });
+    li.appendChild(b);
+  };
   // 刷新后立刻显示本地缓存的历史，再用服务器的为准（避免空白一两秒）
   const bubblesOf = (m) => (m.role === "assistant" ? String(m.body).split(/\n\s*\n/).filter((x) => x.trim()) : [m.body]);
   const renderHistory = (messages, fresh = new Set()) => {
     list.innerHTML = "";
-    messages.forEach((m) => bubblesOf(m).forEach((b) => { const el = add(m.role, b); if (m.role === "assistant" && fresh.has(m.body)) { el.parentElement.classList.add("proactive"); el.parentElement.dataset.testid = "proactive-msg"; } }));
+    messages.forEach((m) => bubblesOf(m).forEach((b, i, arr) => {
+      const el = add(m.role, b);
+      if (m.role === "assistant" && fresh.has(m.body)) { el.parentElement.classList.add("proactive"); el.parentElement.dataset.testid = "proactive-msg"; }
+      if (m.role === "assistant" && i === arr.length - 1) reportable(el.parentElement, m.id);
+    }));
   };
   const cached = LS.get("history", null);
   if (state.sessionId && cached?.sid === state.sessionId && Array.isArray(cached.messages)) renderHistory(cached.messages);
@@ -863,6 +982,7 @@ async function chatView(view) {
           await sleep(500); sp.parentElement.classList.remove("typing"); sp.textContent = seg; sfx("receive");
         }
       }
+      if (done?.assistant_message_id && mine.length) reportable(mine[mine.length - 1].parentElement, done.assistant_message_id);
       setMood(mood === "idle" ? "happy" : mood);
       setTimeout(() => { if (!busy) setMood("idle"); }, 2600);
       const h0 = LS.get("history", null), prev = h0?.sid === state.sessionId ? h0.messages : [];
@@ -996,6 +1116,7 @@ async function boot() {
   let replay = false;
   try { replay = sessionStorage.getItem("olo.replay") === "1"; sessionStorage.removeItem("olo.replay"); } catch {}
   if (replay) { state.profile = null; return onboarding({ replay: true }); }
+  if (!GUEST && !state.token) await login();
   if (!state.profile && state.token) {
     try {
       const p = await api("/v1/persona");

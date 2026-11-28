@@ -25,6 +25,9 @@ from olo.corner import register_corner
 from olo.postcards import register_postcards
 from olo.garden import register_garden
 from olo.mood import register_mood
+from olo.account import register_account  # noqa: F401  (attaches /v1/account and /v1/messages/.../report)
+from olo.auth import register_auth
+from olo.legal import register_legal
 from olo.runtime import testing_disabled_runtime
 from olo.sessions import register_sessions
 from olo.subscription import register_subscription
@@ -63,6 +66,13 @@ def require_startup() -> None:
         missing.append("OLO_API_TOKEN")
     if tls_required() and (not DEFAULT_CERT_FILE.is_file() or not DEFAULT_KEY_FILE.is_file()):
         missing.append("TLS cert pair")
+    if os.environ.get("OLO_DEBUG", "0").strip() == "1" and os.environ.get("OLO_PUBLIC", "0").strip() == "1":
+        raise SystemExit("refusing to start: OLO_DEBUG=1 on a public server (OLO_PUBLIC=1)")
+    if os.environ.get("OLO_PUBLIC", "0").strip() == "1":
+        if os.environ.get("OLO_EMAIL_SENDER", "log").strip() != "smtp":
+            raise SystemExit("refusing to start: OLO_PUBLIC=1 needs OLO_EMAIL_SENDER=smtp (log sender is dev only)")
+        if os.environ.get("OLO_WEB_EMBED_TOKEN", "0") == "1" or os.environ.get("OLO_LEGACY_TOKEN", "1") != "0":
+            raise SystemExit("refusing to start: OLO_PUBLIC=1 needs OLO_WEB_EMBED_TOKEN=0 and OLO_LEGACY_TOKEN=0")
     if missing:
         names = ", ".join(missing)
         raise SystemExit(f"refusing to start, missing {names}")
@@ -112,13 +122,33 @@ def _check_ins_enabled() -> bool:
     return os.environ.get("OLO_CHECKINS", "1") != "0"
 
 
+def run_jobs_once(runtime, next_proactive: list, retry_s: float) -> None:
+    """One minute of background work, once per account (olo.userctx.for_each_user)."""
+    import logging
+    import time
+
+    from olo import capture, consolidate, notebook, proactive
+    from olo.checkins import process_due_once
+    from olo.userctx import for_each_user
+
+    log = logging.getLogger(__name__)
+    for_each_user(process_due_once, log=log)
+    if time.monotonic() >= next_proactive[0]:
+        results = for_each_user(lambda: proactive.tick(runtime), log=log).values()
+        # Back off only when some user's attempt reached the model.
+        if any(
+            isinstance(result, dict) and (result.get("sent") or result.get("reason") in {"nothing_to_ask", "llm_error"})
+            for result in results
+        ):
+            next_proactive[0] = time.monotonic() + retry_s
+    for_each_user(lambda: notebook.nightly_tick(runtime), log=log)
+    for_each_user(lambda: capture.tick(runtime), log=log)
+    for_each_user(lambda: consolidate.tick(runtime), log=log)
+
+
 def _start_check_ins(runtime=None) -> object:
     import logging
     import threading
-    import time
-
-    from olo import consolidate, notebook, proactive
-    from olo.checkins import process_due_once
 
     stop = threading.Event()
     log = logging.getLogger(__name__)
@@ -130,30 +160,9 @@ def _start_check_ins(runtime=None) -> object:
     def loop() -> None:
         while not stop.wait(60):
             try:
-                process_due_once()
-            except Exception as exc:
-                log.warning("check-in tick failed: %s", type(exc).__name__)
-            if time.monotonic() >= next_proactive[0]:
-                try:
-                    result = proactive.tick(runtime)
-                    if result.get("sent") or result.get("reason") in {"nothing_to_ask", "llm_error"}:
-                        next_proactive[0] = time.monotonic() + retry_s
-                except Exception as exc:
-                    log.warning("proactive tick failed: %s", type(exc).__name__)
-            try:
-                notebook.nightly_tick(runtime)
-            except Exception as exc:
-                log.warning("nightly diary tick failed: %s", type(exc).__name__)
-            try:
-                from olo import capture
-
-                capture.tick(runtime)
-            except Exception as exc:
-                log.warning("memory capture tick failed: %s", type(exc).__name__)
-            try:
-                consolidate.tick(runtime)
-            except Exception as exc:
-                log.warning("consolidation tick failed: %s", type(exc).__name__)
+                run_jobs_once(runtime, next_proactive, retry_s)
+            except Exception as exc:  # e.g. Postgres down: try again next minute
+                log.warning("background jobs failed: %s", type(exc).__name__)
 
     threading.Thread(target=loop, name="olo-checkins", daemon=True).start()
     return stop.set
@@ -189,6 +198,38 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             checks = getattr(_app.state, "stop_check_ins", None)
             if checks is not None:
                 checks()
+
+
+def _user_settings(settings, user_id):
+    """Each non-seeded user gets their own VoiceMem space directory and user id."""
+    import dataclasses
+
+    return dataclasses.replace(settings, user_id=str(user_id), space=f"{settings.space}-u-{user_id}")
+
+
+def _user_voicemem(settings):
+    """Factory for non-seeded users. The seeded user keeps the original store."""
+
+    def make(user_id):
+        from olo.memory.voicemem_api import ApiVoiceMemAdapter, make_voicemem
+
+        tuned = _user_settings(settings, user_id)
+        return ApiVoiceMemAdapter(make_voicemem(tuned), tuned)
+
+    return make
+
+
+def _wipe_voicemem(settings):
+    def wipe(user_id, mem) -> None:
+        from olo.memory.voicemem_api import drop_space
+        from olo.userctx import SEEDED_USER_ID
+
+        for row in list(mem.list_memories()):
+            mem.delete_memory(row["id"])
+        if user_id != SEEDED_USER_ID:
+            drop_space(_user_settings(settings, user_id))
+
+    return wipe
 
 
 def _warm_search(memory) -> None:
@@ -234,6 +275,7 @@ def _start_memory(runtime) -> str:
 
     def work() -> None:
         try:
+            from olo.memory.per_user import PerUserMemory
             from olo.memory.probe import probe_warmup
             from olo.memory.voicemem_api import ApiVoiceMemAdapter, make_voicemem
 
@@ -242,7 +284,7 @@ def _start_memory(runtime) -> str:
             failed = probe_warmup(vm)
             if not failed:
                 _warm_search(adapter)
-            runtime.memory = adapter
+            runtime.memory = PerUserMemory(adapter, _user_voicemem(settings), wipe=_wipe_voicemem(settings))
             runtime.warmup_failed = failed
             runtime.voicemem_status = "failed" if failed else "ready"
         except Exception as exc:
@@ -263,7 +305,9 @@ def _start_memory(runtime) -> str:
         while not stop.wait(60):
             try:
                 if runtime.voicemem_status == "ready":
-                    flush_idle(db_connect, runtime.memory, runtime.io_lock)
+                    from olo.userctx import for_each_user
+
+                    for_each_user(lambda: flush_idle(db_connect, runtime.memory, runtime.io_lock))
                 sweep_uploads(REPO_ROOT / "data" / "uploads")
             except Exception as exc:
                 logger = __import__("logging").getLogger(__name__)
@@ -345,9 +389,62 @@ class DemoGate:
             guest.reset_user(token)
 
 
+class AccountGate:
+    """Bind /v1 requests to the account in the bearer token. No-op in guest demo mode.
+
+    The bind happens on the request task, before FastAPI copies the context into
+    worker threads, so every query that reads the current user sees this account.
+    """
+
+    _PUBLIC = {"/v1/auth/request-code", "/v1/auth/verify"}
+
+    def __init__(self, inner) -> None:
+        self.inner = inner
+
+    async def _send_json(self, send, status: int, code: str, message: str) -> None:
+        from olo.guest import json_error
+
+        status, body = json_error(status, code, message)
+        await send({
+            "type": "http.response.start",
+            "status": status,
+            "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())],
+        })
+        await send({"type": "http.response.body", "body": body})
+
+    async def __call__(self, scope, receive, send):
+        from olo import guest
+
+        if scope["type"] != "http" or guest.guest_mode():
+            return await self.inner(scope, receive, send)
+        path = scope.get("path", "") or ""
+        if len(path) > 1:
+            path = path.rstrip("/")
+        if scope.get("method") == "OPTIONS" or not path.startswith("/v1/") or path in self._PUBLIC:
+            return await self.inner(scope, receive, send)
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+        from olo.sessions import ApiError, check_bearer
+
+        try:
+            import asyncio
+
+            uid = await asyncio.to_thread(check_bearer, headers.get("authorization"))
+        except ApiError as exc:
+            return await self._send_json(send, exc.status_code, exc.code, exc.message)
+        token = guest.bind_user(uid)
+        try:
+            return await self.inner(scope, receive, send)
+        finally:
+            guest.reset_user(token)
+
+
 app.add_middleware(DemoGate)
+app.add_middleware(AccountGate)
 
 register_sessions(app)
+register_legal(app)
+register_auth(app)
+register_account(app)
 register_turns(app)
 register_asr(app)
 register_notebook(app)

@@ -527,6 +527,31 @@ def _cognitive_sync(repo, sql: str, args: tuple) -> None:
         logger.warning("cognitive sync failed: %s", type(exc).__name__)
 
 
+def drop_space(s: VoiceMemSettings) -> None:
+    """Delete one VoiceMem space on disk (vectors, history db, cognitive db).
+
+    Used when a non-seeded account is deleted. The seeded user's directory is never
+    removed here. MEM0_DIR itself only holds mem0's shared config, not user vectors.
+    """
+    import shutil
+
+    root = s.memory_root
+    try:
+        from voicemem.leftbrain import mem0_backend_store as mbs
+        from voicemem.utils.common import space as _space
+
+        key = str(_space.vectors(root).resolve())
+        with mbs._MEM0_CLIENT_CACHE_LOCK:  # noqa: SLF001
+            client = mbs._MEM0_CLIENT_CACHE.pop(key, None)  # noqa: SLF001
+        store = getattr(client, "vector_store", None)
+        closer = getattr(getattr(store, "client", None), "close", None)
+        if callable(closer):
+            closer()
+    except Exception:  # noqa: BLE001 - best effort; rmtree below still runs
+        pass
+    shutil.rmtree(root, ignore_errors=True)
+
+
 def _cognitive_delete(repo, memory_id: str) -> None:
     """mem0 delete leaves the cognitive-graph row (which retrieval ranks from); drop it too."""
     store = getattr(repo, "cognitive_store", None)

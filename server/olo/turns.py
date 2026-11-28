@@ -20,7 +20,7 @@ import psycopg
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from safety.patterns import SAFETY_REPLY, is_crisis
+from safety.patterns import SAFETY_REPLY, is_crisis, safety_reply
 from olo.context import Persona, assemble, wants_topic
 from olo.db import connect
 from olo.llm import iter_first_token
@@ -60,7 +60,6 @@ MEMORY_BANNER = "我还想不起以前的事，但这会儿听得见你"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 from olo.provenance import source_of  # noqa: E402
 SPACE = "demo"
-VOICEMEM_USER_ID = str(SEEDED_USER_ID)
 
 router = APIRouter(prefix="/v1", dependencies=[Depends(require_bearer)])
 
@@ -219,6 +218,16 @@ def _nickname(conn) -> str | None:
     from olo.persona import get_user_nickname
 
     return get_user_nickname(conn)
+
+
+def _crisis_reply() -> str:
+    """Fixed crisis text in the account's locale. Chinese when locale is missing or unread."""
+    try:
+        with connect() as conn:
+            row = conn.execute("SELECT locale FROM users WHERE id = %s", (SEEDED_USER_ID,)).fetchone()
+    except Exception:
+        return SAFETY_REPLY
+    return safety_reply(row[0] if row else None)
 
 
 def _load_persona(conn, runtime) -> Persona:
@@ -721,7 +730,7 @@ def _insert_audit(conn, user_message_id, decision, reason, status, error) -> uui
             decision,
             reason,
             SPACE,
-            VOICEMEM_USER_ID,
+            str(SEEDED_USER_ID),
             status,
             error,
         ),
@@ -753,7 +762,7 @@ def _enqueue_ingest(
                 prepared.user_message_id,
                 reason,
                 SPACE,
-                VOICEMEM_USER_ID,
+                str(SEEDED_USER_ID),
             ),
         )
 
@@ -925,11 +934,12 @@ def iter_events(runtime, prepared: Prepared) -> Iterator[tuple[str, dict]]:
     if is_crisis(user_text) and not (
         prepared.incoming.modality == "voice_note" and runtime.voicemem_status != "ready"
     ):
+        reply = _crisis_reply()
         retrieval = Retrieval("skipped_safety", None, False, False, 0, 0, False)
         _finish_fixed(
             runtime,
             prepared,
-            SAFETY_REPLY,
+            reply,
             retrieval,
             "skip",
             "safety_withhold",
@@ -943,7 +953,7 @@ def iter_events(runtime, prepared: Prepared) -> Iterator[tuple[str, dict]]:
                     "UPDATE messages SET safety_hit = true, body = %s WHERE id = %s",
                     (user_text, prepared.user_message_id),
                 )
-        yield from _fixed_events(prepared, SAFETY_REPLY, None, False, "skip", "safety_withhold")
+        yield from _fixed_events(prepared, reply, None, False, "skip", "safety_withhold")
         return
 
     retrieval = _retrieve(runtime, user_text, emotion if prepared.incoming.modality == "voice_note" else None)

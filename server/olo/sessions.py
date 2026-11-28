@@ -13,9 +13,8 @@ logger = logging.getLogger(__name__)
 
 from olo.guest import CURRENT_USER, guest_mode, _current as _bound_user
 
-# The owner (single seeded user). In guest demo mode this follows the request's
-# guest; see olo.guest. Every module reads it at query time, so one switch
-# isolates sessions, persona, canon, learning, etc.
+# The user bound to this context (owner by default, a guest, or a signed-in account).
+# Every module reads it at query time, so one switch isolates sessions, persona, canon, learning.
 SEEDED_USER_ID = CURRENT_USER
 
 
@@ -33,6 +32,54 @@ def api_error_handler(_request: Request, exc: ApiError) -> JSONResponse:
     )
 
 
+def _presented_token(authorization: str | None) -> str:
+    if not authorization:
+        return ""
+    scheme, separator, rest = authorization.partition(" ")
+    if separator == " " and scheme.lower() == "bearer":
+        token = rest.strip()
+        if token and " " not in token:
+            return token
+    return ""
+
+
+def legacy_token_enabled() -> bool:
+    """The single shared OLO_API_TOKEN acts as the seeded user (dev / existing install).
+
+    Production sets OLO_LEGACY_TOKEN=0 so only per-user login tokens work.
+    """
+    return os.environ.get("OLO_LEGACY_TOKEN", "1").strip() != "0"
+
+
+def check_bearer(authorization: str | None = None) -> uuid.UUID:
+    """Validate the bearer token and return the user it belongs to (raises 401)."""
+    from olo.userctx import SEEDED_USER_ID as OWNER_ID
+
+    presented = _presented_token(authorization)
+    if presented and legacy_token_enabled():
+        expected = os.environ.get("OLO_API_TOKEN", "")
+        if expected.strip():
+            try:
+                # compare_digest rejects non-ASCII str on Python 3.12.
+                if hmac.compare_digest(presented.encode("utf-8"), expected.encode("utf-8")):
+                    return OWNER_ID
+            except UnicodeEncodeError:
+                pass
+    if presented:
+        from olo.auth import user_for_token
+
+        try:
+            uid = user_for_token(presented)
+        except UnicodeEncodeError:
+            uid = None
+        except Exception as exc:  # noqa: BLE001 - database down: unauthenticated, type only
+            logger.warning("token lookup failed: %s", type(exc).__name__)
+            uid = None
+        if uid is not None:
+            return uid
+    raise ApiError(401, "UNAUTHORIZED", "missing or invalid bearer token")
+
+
 def require_bearer(authorization: str | None = Header(default=None)) -> None:
     if guest_mode():
         # Guest demo: identity comes only from the validated guest header bound
@@ -40,26 +87,9 @@ def require_bearer(authorization: str | None = Header(default=None)) -> None:
         if _bound_user.get() is None:
             raise ApiError(401, "UNAUTHORIZED", "missing or invalid guest id")
         return
-    expected = os.environ.get("OLO_API_TOKEN", "")
-    presented = ""
-    if authorization:
-        scheme, separator, rest = authorization.partition(" ")
-        if separator == " " and scheme.lower() == "bearer":
-            token = rest.strip()
-            if token and " " not in token:
-                presented = token
-    matched = False
-    if presented and expected.strip():
-        try:
-            # compare_digest rejects non-ASCII str on Python 3.12.
-            matched = hmac.compare_digest(
-                presented.encode("utf-8"),
-                expected.encode("utf-8"),
-            )
-        except UnicodeEncodeError:
-            matched = False
-    if not matched:
-        raise ApiError(401, "UNAUTHORIZED", "missing or invalid bearer token")
+    from olo.userctx import set_current_user
+
+    set_current_user(check_bearer(authorization))
 
 
 router = APIRouter(prefix="/v1", dependencies=[Depends(require_bearer)])
