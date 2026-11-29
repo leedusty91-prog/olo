@@ -5,7 +5,7 @@ import { StatusBar } from "expo-status-bar";
 import { useFonts } from "expo-font";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
-import { Settings, fetchPersona } from "./api";
+import { Settings, authHeaders, connectSettings, fetchPersona } from "./api";
 import { HomeScreen } from "./HomeScreen";
 import { InsightsScreen } from "./InsightsScreen";
 import { NotebookScreen } from "./NotebookScreen";
@@ -66,6 +66,8 @@ export default function NativeApp() {
 function Root() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [editing, setEditing] = useState(false);
+  const [settingsError, setSettingsError] = useState<string>();
+  const [connecting, setConnecting] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [page, setPage] = useState<PageKey | null>(null);
   const [fontsLoaded, fontError] = useFonts({ [FONT]: require("../assets/fonts/FusionPixel.ttf") });
@@ -73,28 +75,37 @@ function Root() {
   const [onboarded, setOnboarded] = useState<boolean | null>(null);
 
   useEffect(() => {
-    loadSettings().then((loaded) => {
-      setSettings(loaded);
-      setEditing(!loaded.baseUrl || !loaded.token);
-    });
+    let alive = true;
     (async () => {
       const loaded = await loadSettings();
-      let done = await loadOnboarded();
-      // 相遇记在账号上：这台设备没记过，就问一下服务器
-      if (!done && loaded.baseUrl && loaded.token) {
+      let next = loaded;
+      if (loaded.baseUrl) {
         try {
-          done = Boolean((await fetchPersona(loaded)).onboarded);
+          next = await connectSettings(loaded);
+          if (Boolean(next.guest) !== Boolean(loaded.guest)) await setItem(SESSION_KEY, "");
+          await saveSettings(next);
+        } catch { /* 离线：用上次记下的 */ }
+      }
+      if (!alive) return;
+      setSettings(next);
+      setEditing(!next.baseUrl || (!next.token && !next.guest));
+      let done = await loadOnboarded();
+      // 相遇记在账号上：这台设备没记过，就问一下服务器（访客用 X-Olo-Guest）
+      if (!done && next.baseUrl && (next.token || next.guest)) {
+        try {
+          done = Boolean((await fetchPersona(next)).onboarded);
           if (done) await saveOnboarded();
         } catch { /* 离线：照常走相遇 */ }
       }
-      setOnboarded(done);
+      if (alive) setOnboarded(done);
     })();
+    return () => { alive = false; };
   }, []);
 
   async function openSession(next: Settings): Promise<void> {
     const response = await fetch(`${next.baseUrl.replace(/\/$/, "")}/v1/sessions`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${next.token}` },
+      headers: authHeaders(next),
     });
     if (!response.ok) {
       throw new Error("打不开会话");
@@ -130,7 +141,7 @@ function Root() {
   if (!settings || onboarded === null) return <Loading label="olo 醒过来了…" />;
 
   if (editing) {
-    const canBack = Boolean(settings.baseUrl && settings.token && sessionId);
+    const canBack = Boolean(settings.baseUrl && (settings.token || settings.guest) && sessionId);
     return (
       <SafeAreaView style={styles.app}>
         <StatusBar style="dark" />
@@ -145,11 +156,22 @@ function Root() {
         ) : null}
         <SettingsScreen
           initial={settings}
-          onDone={async (next) => {
-            await saveSettings(next);
-            setSettings(next);
-            await openSession(next);
-            setEditing(false);
+          error={settingsError}
+          busy={connecting}
+          onDone={async (draft) => {
+            setConnecting(true);
+            setSettingsError(undefined);
+            try {
+              const next = await connectSettings(draft);
+              await saveSettings(next);
+              setSettings(next);
+              await openSession(next);
+              setEditing(false);
+            } catch (err) {
+              setSettingsError(err instanceof Error ? err.message : "连不上");
+            } finally {
+              setConnecting(false);
+            }
           }}
         />
       </SafeAreaView>

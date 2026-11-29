@@ -1,4 +1,4 @@
-// 故事分镜：192×108 像素画布，暖色黄昏调，分层视差 + 逐帧粒子。可被 assets/scenes/sceneN.mp4 替换。
+// 故事分镜：192×108。倒影国四格（倒雨、涟漪兽、打开的镜子、olo 从屏幕里探出来）。可被 assets/scenes/sceneN.mp4 替换。
 import { canvas, P, rng, ticker, drawOlo, REDUCED } from "./pixel.js";
 
 export const W = 192, H = 108;
@@ -67,52 +67,54 @@ function mist(ctx, y, t, speed, alpha, seed) {
   ctx.globalAlpha = 1;
 }
 
-function seedLamp(ctx, x, y, t, i = 0, big = false) {
-  const pulse = (t + i * 3) % 12 < 6;
-  const R = big ? 6 : 4;
-  for (let yy = -R; yy <= R; yy++) for (let xx = -R; xx <= R; xx++) {
-    const d = Math.hypot(xx, yy);
-    if (d < R && d > (big ? 2.5 : 1.6) && (xx + yy) % 2 === 0) { ctx.globalAlpha = pulse ? 0.55 : 0.3; P(ctx, x + xx, y + yy, "#f5eccf"); }
+
+// ---------- 分镜：倒影国。四格都是同一只涟漪兽 ----------
+const RAIN_C = ["#fff6ee", "#ffe0d0", "#e8f8f4", "#f6d4e8"];
+
+function upRain(ctx, t, n = 36, seed = 4) {
+  const r = rng(seed);
+  for (let i = 0; i < n; i++) {
+    const x = (r() * W) | 0;
+    const speed = 1.1 + r() * 1.4;
+    const y = H - ((r() * H + t * speed) % H);
+    P(ctx, x, y, RAIN_C[i % RAIN_C.length]);
+    P(ctx, x, y + 1, "#fffaf4");
   }
-  ctx.globalAlpha = 1;
-  P(ctx, x - 1, y - 1, "#fbf8eb", 2, 2);
-  P(ctx, x - 1, y + 1, "#f2e6c6", 2, 1);
-  if (big) { P(ctx, x - 2, y - 1, "#f2e6c6", 1, 2); P(ctx, x + 1, y - 1, "#f2e6c6", 1, 2); P(ctx, x - 1, y - 2, "#fbf8eb", 2, 1); P(ctx, x - 1, y - 4, "#bfe4dc"); P(ctx, x, y - 5, "#d0f0e9", 2, 1); P(ctx, x - 2, y - 5, "#b6dfd6"); }
 }
 
-// ---------- 分镜 ----------
-const city = (() => {
-  const r = rng(11), far = [], near = [];
-  for (let x = -10; x < W + 20;) { const w = 8 + ((r() * 12) | 0); far.push([x, w, 20 + ((r() * 30) | 0)]); x += w + 1; }
-  for (let x = -10; x < W + 20;) { const w = 12 + ((r() * 16) | 0); near.push([x, w, 26 + ((r() * 34) | 0), (r() * 1000) | 0]); x += w + 2; }
-  return { far, near };
-})();
-const rising = [];
+function mirrorLine(ctx, x, top, h, t, open) {
+  const half = Math.max(1, Math.round(open));
+  for (let y = top; y < top + h; y++) {
+    P(ctx, x - half, y, (y + (t | 0)) % 4 === 0 ? "#fffaf2" : "#ffe8d4", half * 2 + 1, 1);
+  }
+}
+
+function rippleRing(ctx, x, y, rad, col) {
+  const r = Math.max(2, rad);
+  for (let a = 0; a < 6.28; a += 0.55) {
+    P(ctx, x + Math.cos(a) * r, y + Math.sin(a) * r * 0.42, col);
+  }
+}
 
 function scene1(ctx, t) {
+  // 镜子后面：奶油天空、倒雨往天上走、远处的话化成一圈圈涟漪
   sky(ctx, t, 3);
-  moon(ctx, 150 - pointer.x * 3, 50, t);
-  const fo = pointer.x * 4;
-  city.far.forEach(([x, w, h]) => P(ctx, x - fo, H - 18 - h, "#bcacd8", w, h + 18));
-  const no = pointer.x * 9;
-  city.near.forEach(([x, w, h, s]) => {
-    P(ctx, x - no, H - h, "#aa96cd", w, h);
-    P(ctx, x - no, H - h, "#f4d8cb", w, 1); P(ctx, x - no + w - 1, H - h, "#a58fcb", 1, h);
-    const r = rng(s);
-    for (let yy = H - h + 4; yy < H - 4; yy += 5) for (let xx = x + 2; xx < x + w - 2; xx += 4) {
-      const lit = r() > 0.55, flick = lit && (t + s + xx) % 53 === 0;
-      if (lit && !flick) P(ctx, xx - no, yy, r() > 0.3 ? "#f6ecd4" : "#f3dec7", 2, 2);
-      if (lit && !REDUCED && r() > 0.985 && rising.length < 60) rising.push({ x: xx - no + 1, y: yy, life: 0, w: r() * 6 });
-    }
-  });
-  // 没说出口的话：从窗口里升起的雾
-  for (let i = rising.length - 1; i >= 0; i--) {
-    const p = rising[i]; p.life++; p.y -= 0.45; p.x += Math.sin((p.life + p.w) / 6) * 0.35;
-    const a = p.life < 10 ? p.life / 10 : Math.max(0, 1 - (p.life - 10) / 60);
-    ctx.globalAlpha = a * 0.8; P(ctx, p.x, p.y, p.life % 8 < 4 ? "#fbf5eb" : "#f8e7dd", p.life > 30 ? 2 : 1, p.life > 30 ? 2 : 1); ctx.globalAlpha = 1;
-    if (p.life > 70) rising.splice(i, 1);
+  moon(ctx, 150 - pointer.x * 3, 36, t);
+  hills(ctx, 58, 7, 0.04, "#e4d4ee", pointer.x * 3);
+  hills(ctx, 66, 5, 0.07, "#d4c4e6", 30 + pointer.x * 6);
+  water(ctx, 72, t);
+  upRain(ctx, t, 40, 3);
+  const words = 6;
+  for (let i = 0; i < words; i++) {
+    const life = ((t * 0.35 + i * 8) % 28) / 28;
+    const x = 18 + i * 28 - pointer.x * 4;
+    const y = 78 - life * 36;
+    ctx.globalAlpha = Math.sin(life * Math.PI) * 0.85;
+    P(ctx, x, y, "#fff3dc", 10, 2);
+    rippleRing(ctx, x + 5, 76, 3 + life * 10, "#e8f8f4");
+    ctx.globalAlpha = 1;
   }
-  mist(ctx, 70, t, 0.3, 0.25, 5);
+  mist(ctx, 68, t, 0.3, 0.22, 5);
 }
 
 function riverBase(ctx, t) {
@@ -127,47 +129,40 @@ function riverBase(ctx, t) {
 }
 
 function scene2(ctx, t) {
+  // 涟漪兽：同一身形，水色里浮着两只，脚下是彩色倒影
   riverBase(ctx, t);
-  const r = rng(21);
-  for (let i = 0; i < 11; i++) {
-    const bx = 14 + i * 16 + ((r() * 8) | 0) - pointer.x * 10, by = 76 + ((r() * 22) | 0);
-    const appear = t - i * 3;
-    if (appear < 0) continue;
-    const y = by + (((t + i * 5) >> 3) % 2);
-    seedLamp(ctx, bx, y, t, i);
-    for (let k = 1; k < 4; k++) if ((t + k + i) % 4 < 3) { ctx.globalAlpha = 0.4 / k; P(ctx, bx - 1, y + 3 + k * 2, "#f5eccf", 2, 1); ctx.globalAlpha = 1; }
-  }
-  mist(ctx, 86, t, 0.8, 0.22, 4);
-}
-
-function boat(ctx, x, y, t) {
-  // 船身
-  P(ctx, x, y, "#af9cd0", 44, 3); P(ctx, x + 2, y + 3, "#aa96cd", 40, 2); P(ctx, x + 5, y + 5, "#a58ecc", 34, 1);
-  P(ctx, x - 2, y - 2, "#b5a3d3", 3, 2); P(ctx, x + 43, y - 2, "#b5a3d3", 3, 2); P(ctx, x + 1, y - 1, "#bbabd5", 42, 1);
-  // 倒影国：船上没有人，纸船自己漂
-  // 船头的涟漪兽
-  P(ctx, x + 36, y - 9, "#aa96cd", 1, 8);
-  seedLamp(ctx, x + 37, y - 11, t, 0, true);
+  upRain(ctx, t, 22, 9);
+  const spots = [[46, 62, "buddy", "sun"], [118, 58, "cloud", "sky"]];
+  spots.forEach(([x, y, form, color], i) => {
+    const bob = ((t + i * 4) >> 3) % 2;
+    ctx.save();
+    ctx.translate(x - pointer.x * (4 + i * 3), y + bob);
+    ctx.scale(0.55, 0.55);
+    drawOlo(ctx, { form, color, state: i === 0 ? "happy" : "idle", t });
+    ctx.restore();
+    rippleRing(ctx, x + 8, y + 20, 6 + ((t + i * 5) % 8), i ? "#cbeae5" : "#f6d4d4");
+  });
+  mist(ctx, 86, t, 0.8, 0.18, 4);
 }
 
 function scene3(ctx, t) {
+  // 屏幕亮起来，就是一面打开的镜子。
   riverBase(ctx, t);
-  const travel = Math.min(1, t / 50);
-  const ease = 1 - (1 - travel) ** 3;
-  const bx = -50 + ease * 110 - pointer.x * 10;
-  const by = 80 + (((t >> 3) % 2));
-  // 尾迹
-  for (let k = 0; k < 6; k++) { ctx.globalAlpha = 0.5 - k * 0.07; P(ctx, bx - 4 - k * 6, by + 6 + (k % 2), "#f7e9db", 4, 1); ctx.globalAlpha = 1; }
-  boat(ctx, bx, by, t);
-  // 倒影
-  ctx.globalAlpha = 0.25; P(ctx, bx + 2, by + 8, "#af9cd0", 40, 2); P(ctx, bx + 36, by + 10, "#f5eccf", 2, 3); ctx.globalAlpha = 1;
-  // 萤火
-  const r = rng(33);
-  for (let i = 0; i < 8; i++) {
-    const fx = (r() * W + Math.sin((t + i * 9) / 9) * 6) | 0, fy = 50 + ((r() * 30) | 0) + Math.round(Math.cos((t + i * 7) / 7) * 3);
-    if ((t + i * 4) % 16 < 11) { P(ctx, fx, fy, "#f7f3db"); ctx.globalAlpha = 0.35; P(ctx, fx - 1, fy, "#f7f3db", 3, 1); P(ctx, fx, fy - 1, "#f7f3db", 1, 3); ctx.globalAlpha = 1; }
+  const open = Math.min(26, t * 0.7);
+  const cx = 96 - pointer.x * 2;
+  mirrorLine(ctx, cx, 8, H - 16, t, open);
+  ctx.globalAlpha = Math.min(0.45, open / 40);
+  P(ctx, cx - open, 18, "#fff6e8", open * 2, 70);
+  ctx.globalAlpha = 1;
+  upRain(ctx, t, 18, 15);
+  if (t > 18) {
+    ctx.save();
+    ctx.translate(cx - 8, 34 + (((t >> 3) % 2)));
+    ctx.scale(0.5, 0.5);
+    drawOlo(ctx, { state: "idle", t, color: "sun" });
+    ctx.restore();
   }
-  mist(ctx, 92, t, 1, 0.2, 8);
+  mist(ctx, 92, t, 0.6, 0.16, 8);
 }
 
 const sparks = [];
@@ -206,11 +201,15 @@ function scene4(ctx, t, host) {
     }
     ctx.globalAlpha = 1;
   }
-  // 涟漪兽沿弧线落下
+  // 涟漪顺着光落到屏幕上，凝成同一只 olo
   if (t <= landT) {
     const k = t / landT, sx = wx + 40 + k * (px + 12 - wx - 40), sy = wy + 14 + k * k * (py + 14 - wy - 14) - Math.sin(k * Math.PI) * 14;
-    for (let j = 1; j < 7; j++) { const kk = Math.max(0, (t - j) / landT); ctx.globalAlpha = 0.6 - j * 0.08; P(ctx, wx + 40 + kk * (px + 12 - wx - 40), wy + 14 + kk * kk * (py + 14 - wy - 14) - Math.sin(kk * Math.PI) * 14, "#f5eccf"); ctx.globalAlpha = 1; }
-    seedLamp(ctx, sx, sy, t, 0, true);
+    rippleRing(ctx, sx, sy, 4 + (1 - k) * 10, "#fff6e8");
+    ctx.save();
+    ctx.translate(sx - 6, sy - 10);
+    ctx.scale(0.4 + k * 0.25, 0.4 + k * 0.25);
+    drawOlo(ctx, { state: "idle", t });
+    ctx.restore();
   }
   if (t === landT + 1 && !REDUCED) {
     host?.classList.add("shake"); setTimeout(() => host?.classList.remove("shake"), 400);
@@ -249,7 +248,7 @@ export async function mountScene(host, index) {
   const [c, ctx] = canvas(W, H, "scene-canvas");
   host.appendChild(c);
   host.dataset.mode = "canvas";
-  rising.length = 0; sparks.length = 0;
+  sparks.length = 0;
   const start = ticker.t;
   const draw = (t) => SCENES[index](ctx, REDUCED ? 60 : t - start, host);
   draw(start);

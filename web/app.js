@@ -214,7 +214,7 @@ const BEATS = [
 const WORDS = ["好累啊", "其实我很想你", "今天被夸了", "没关系的", "睡不着", "我做到了", "算了", "谢谢你"];
 
 const BEAT_AMB = ["city", "river", "boat", "room"];
-// 开场片：像素风、代码实时画（onboard-film.js），旁白/配乐沿用原片音轨；字幕是 DOM，跟音轨时间走。
+// 开场片：像素风、代码实时画（onboard-film.js）。旁白/配乐是 assets/onboard/intro-vo.m4a，字幕跟音轨时间走。
 // 有声自动播放被拦就先静音播（画面照走），点一下开声音。
 function playFilm() {
   return new Promise((resolve) => {
@@ -291,7 +291,7 @@ async function onboarding({ replay = false } = {}) {
     }
   }
 
-  // 破壳
+  // 涟漪收拢，凝成 olo
   const hello = await swap(h(`
     <section>
       <div class="hatch-stage" data-testid="hatch"></div>
@@ -307,17 +307,24 @@ async function onboarding({ replay = false } = {}) {
   const off = ticker.add((T) => {
     const t = REDUCED ? 99 : T - seedStart;
     sctx.clearRect(0, 0, 32, 32);
-    if (t > 14) return;
-    const wob = t < 12 ? [0, 1, 0, -1][t % 4] : 0;
-    for (let y = -6; y <= 6; y++) for (let x = -5; x <= 5; x++) { const d = (x / 5) ** 2 + (y / 6.5) ** 2; if (d <= 1) P(sctx, 16 + x + wob, 18 + y, d > 0.75 ? "#b36b1e" : y < -2 && x < 0 ? "#fff6d8" : "#ffc455"); }
-    if (t > 6) { P(sctx, 14 + wob, 14, "#4f3510"); P(sctx, 15 + wob, 15, "#4f3510"); P(sctx, 16 + wob, 14, "#4f3510"); P(sctx, 17 + wob, 15, "#4f3510"); }
-    if (t > 10) { P(sctx, 13 + wob, 17, "#4f3510"); P(sctx, 18 + wob, 18, "#4f3510"); P(sctx, 19 + wob, 17, "#4f3510"); }
+    if (t > 16) return;
+    const k = Math.min(1, t / 14);
+    for (let i = 0; i < 4; i++) {
+      const rad = (1 - k) * (11 - i * 2) + 2 + ((t + i) % 3);
+      const col = ["#e8f8f4", "#f6d4d4", "#fff6e8", "#cdbfee"][i];
+      for (let a = 0; a < 6.28; a += 0.7) P(sctx, 16 + Math.cos(a + t * 0.2) * rad, 18 + Math.sin(a) * rad * 0.55, col);
+    }
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2 + t * 0.15;
+      const dist = (1 - k) * 12;
+      P(sctx, 16 + Math.cos(ang) * dist, 16 + Math.sin(ang) * dist * 0.6, "#fff6e8", 2, 2);
+    }
   });
   onLeave(off);
   await sleep(1500);
   olo.style.opacity = "1"; obFx?.setMood(0.6);
   if (!REDUCED) {
-    // 破壳：挤压-拉伸 + 蛋壳碎片四散
+    // 凝成：挤压-拉伸，光屑四散
     olo.animate?.([{ transform: "translateY(40px) scale(.2, .2)" }, { transform: "translateY(10px) scale(1.4, .6)", offset: .3 }, { transform: "translateY(-46px) scale(.75, 1.35)", offset: .55 }, { transform: "translateY(0) scale(1.3, .72)", offset: .78 }, { transform: "scale(.92, 1.1)", offset: .9 }, { transform: "scale(1)" }], { duration: 900, easing: "cubic-bezier(.3,1.4,.5,1)" });
     for (let k = 0; k < 10; k++) { const sh = document.createElement("i"); sh.className = "shard"; sh.style.setProperty("--dx", `${Math.round((Math.random() - .5) * 360)}px`); sh.style.setProperty("--dy", `${Math.round(-60 - Math.random() * 160)}px`); sh.style.setProperty("--r", `${Math.round((Math.random() - .5) * 720)}deg`); stage.appendChild(sh); setTimeout(() => sh.remove(), 1200); }
     const r = stage.getBoundingClientRect(); obFx?.sparkle(r.left + r.width / 2, r.top + r.height / 2, 60);
@@ -424,7 +431,7 @@ async function onboarding({ replay = false } = {}) {
     try { await api("/v1/onboarding", { method: "POST", body: { ...pick, timezone: BROWSER_TZ || undefined } }); break; }
     catch (e) {
       err.hidden = false; shake(formNode.querySelector(".panel"));
-      err.textContent = e.status === 401 ? "连接密钥不对，请在设置里填写 OLO_API_TOKEN。" : e.message;
+      err.textContent = e.status === 401 ? (GUEST ? "这面会镜子暂时打不开，过一会儿再试。" : "连接密钥不对，请在设置里填写 OLO_API_TOKEN。") : e.message;
       sfx("error");
       if (e.status === 401) await askToken();
     }
@@ -495,12 +502,12 @@ async function main(fromOnboarding = false) {
       <div class="room-host world-host" data-testid="room"></div>
       <div class="menu-scrim" data-testid="menu-scrim" hidden></div>
       <nav class="menu-drawer px-box dark" id="olo-menu" data-testid="menu" hidden>
-        <b class="menu-title">菜单</b>
-        <button class="menu-item px-box" data-tab="chat" data-testid="tab-chat"><span class="ico">✉</span>聊天</button>
-        ${SLIM ? "" : `<button class="menu-item px-box" data-tab="garden" data-testid="tab-garden"><span class="ico">✿</span>倒影小镇</button>
-        <button class="menu-item px-box" data-tab="diary" data-testid="tab-diary"><span class="ico">✎</span>日记 · 心情</button>
-        <button class="menu-item px-box" data-tab="book" data-testid="tab-book"><span class="ico">❖</span>故事</button>
-        <button class="menu-item px-box" data-testid="shop-btn"><span class="ico">◆</span>商店 · 装扮</button>`}
+        <b class="menu-title">${esc(p.name)}</b>
+        <button class="menu-item px-box" data-tab="chat" data-testid="tab-chat"><span class="ico">✉</span>接着聊</button>
+        ${SLIM ? "" : `<button class="menu-item px-box" data-tab="garden" data-testid="tab-garden"><span class="ico">✿</span>去倒影小镇看看</button>
+        <button class="menu-item px-box" data-tab="diary" data-testid="tab-diary"><span class="ico">✎</span>${esc(p.name)} 的日记</button>
+        <button class="menu-item px-box" data-tab="book" data-testid="tab-book"><span class="ico">❖</span>${esc(p.name)} 讲过的事</button>
+        <button class="menu-item px-box" data-testid="shop-btn"><span class="ico">◆</span>给 ${esc(p.name)} 换个样子</button>`}
         <button class="menu-item px-box" data-testid="profile-btn"><span class="ico">♥</span>olo 眼里的你</button>
         <button class="menu-item px-box" data-testid="settings"><span class="ico">⚙</span>设置</button>
         <div class="menu-row"><span>声音</span></div>
@@ -869,7 +876,7 @@ async function chatView(view) {
       LS.set("history", { sid: state.sessionId, messages: [...prev, { role: "user", body: text }, { role: "assistant", body: mine.map((x) => x.textContent).join("\n\n") }].slice(-30) });
     } catch (err) {
       span.parentElement.classList.remove("typing"); span.parentElement.classList.add("error");
-      span.textContent = err.status === 401 ? "连接密钥不对，点右上角 ⚙ 设置。" : err.status === 429 ? (String(err.code || "").startsWith("DEMO_") ? err.message : "说得太快啦，歇一下再来。") : `没连上：${err.message}`;
+      span.textContent = err.status === 401 ? (GUEST ? "这面会镜子暂时打不开，过一会儿再试。" : "连接密钥不对，点右上角 ⚙ 设置。") : err.status === 429 ? (String(err.code || "").startsWith("DEMO_") ? err.message : "说得太快啦，歇一下再来。") : `没连上：${err.message}`;
       setMood("sad"); sfx("error");
     } finally { busy = false; delete form.dataset.busy; form.querySelector(".send").disabled = false; input.focus(); }
   });
@@ -938,7 +945,7 @@ async function diaryView(view) {
       catch (e) {
         const er = view.querySelector(".error"); er.hidden = false;
         if (e.status === 402) {
-          er.innerHTML = `今天的免费额度用完啦。<button class="link" data-testid="activate">模拟开通会员</button>`;
+          er.innerHTML = `今天先写到这儿。<button class="link" data-testid="activate">让 ${esc(state.profile.name)} 把今天写完</button>`;
           er.querySelector("button").addEventListener("click", async () => { try { await api("/v1/subscription/activate", { method: "POST", body: { plan: "monthly" } }); render(); } catch (e2) { er.textContent = e2.status === 403 ? "olo+ 即将开放，敬请期待 ✨ 今天的额度明天会自动恢复。" : e2.message; } });
         } else er.textContent = e.message;
         btn.disabled = false; btn.textContent = "✎ 再试一次";

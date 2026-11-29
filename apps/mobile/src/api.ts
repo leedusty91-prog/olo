@@ -12,7 +12,58 @@ export type Settings = {
   baseUrl: string;
   token: string;
   allowCleartext: boolean;
+  /** 作品演示：身份是本机 guestId（X-Olo-Guest），不传主人的 token */
+  guest?: boolean;
+  guestId?: string;
+  /** 作品演示瘦身：日记、小镇、商店这些入口不在 */
+  slim?: boolean;
 };
+
+export type ClientConfig = { token?: string; guest?: boolean; slim?: boolean };
+
+/** UUID v4，符合服务端访客 id 的格式。 */
+export function newGuestId(): string {
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== "undefined" && crypto.getRandomValues) crypto.getRandomValues(bytes);
+  else for (let i = 0; i < 16; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export function authHeaders(settings: Settings, extra: Record<string, string> = {}): Record<string, string> {
+  const headers = { ...extra };
+  if (settings.guest && settings.guestId) headers["X-Olo-Guest"] = settings.guestId;
+  else if (settings.token) headers.Authorization = `Bearer ${settings.token}`;
+  return headers;
+}
+
+export function withServerConfig(settings: Settings, cfg: ClientConfig): Settings {
+  if (cfg.guest) {
+    return { ...settings, guest: true, slim: !!cfg.slim, guestId: settings.guestId || newGuestId(), token: "" };
+  }
+  return { ...settings, guest: false, guestId: undefined, slim: !!cfg.slim };
+}
+
+/** 问服务器这是不是访客演示。访客可以不填密钥；普通服务器没有密钥就打不开。 */
+export async function connectSettings(draft: Settings): Promise<Settings> {
+  const cfg = await fetchClientConfig(draft.baseUrl, draft.allowCleartext);
+  if (!cfg.guest && !draft.token.trim()) throw new Error("这面会镜子要一把连接密钥。");
+  return withServerConfig(draft, cfg);
+}
+
+/** 读 /app/config.js，判断这台服务器是不是访客演示、是不是瘦身。 */
+export async function fetchClientConfig(baseUrl: string, allowCleartext: boolean): Promise<ClientConfig> {
+  assertBaseAllowed(baseUrl, allowCleartext);
+  const response = await fetch(`${baseUrl.replace(/\/$/, "")}/app/config.js`);
+  if (!response.ok) throw new Error("连不上 olo");
+  const text = await response.text();
+  const matched = text.match(/window\.OLO_CONFIG\s*=\s*(\{[\s\S]*?\})\s*;/);
+  if (!matched) throw new Error("这面镜子没有回应");
+  const cfg = JSON.parse(matched[1]) as ClientConfig;
+  return { token: cfg.token || "", guest: !!cfg.guest, slim: !!cfg.slim };
+}
 
 export type ChatMessage = {
   id: string;
@@ -64,7 +115,7 @@ export async function postTurn(
   const url = `${settings.baseUrl.replace(/\/$/, "")}/v1/sessions/${sessionId}/turns`;
   const clientMsg = clientMsgId();
   const headers: Record<string, string> = {
-    Authorization: `Bearer ${settings.token}`,
+    ...authHeaders(settings),
     Accept: "application/json",
   };
   let response: Response;
@@ -141,7 +192,7 @@ async function readJson<T>(response: Response): Promise<T> {
 
 export async function fetchNotebook(settings: Settings, limit = 20): Promise<NotebookEntry[]> {
   const response = await fetch(requestUrl(settings, `/v1/notebook?limit=${limit}`), {
-    headers: { Authorization: `Bearer ${settings.token}`, Accept: "application/json" },
+    headers: { ...authHeaders(settings), Accept: "application/json" },
   });
   const payload = await readJson<{ entries: NotebookEntry[] }>(response);
   return payload.entries;
@@ -154,7 +205,7 @@ export async function generateNotebook(
   const response = await fetch(requestUrl(settings, "/v1/notebook/generate"), {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${settings.token}`,
+      ...authHeaders(settings),
       "Content-Type": "application/json",
       Accept: "application/json",
     },
@@ -165,7 +216,7 @@ export async function generateNotebook(
 
 export async function fetchInsights(settings: Settings, limit = 20): Promise<Insight[]> {
   const response = await fetch(requestUrl(settings, `/v1/insights?limit=${limit}`), {
-    headers: { Authorization: `Bearer ${settings.token}`, Accept: "application/json" },
+    headers: { ...authHeaders(settings), Accept: "application/json" },
   });
   const payload = await readJson<{ insights: Insight[] }>(response);
   return payload.insights;
@@ -175,7 +226,7 @@ export async function generateInsight(settings: Settings, sessionId?: string): P
   const response = await fetch(requestUrl(settings, "/v1/insights/generate"), {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${settings.token}`,
+      ...authHeaders(settings),
       "Content-Type": "application/json",
       Accept: "application/json",
     },
@@ -190,7 +241,7 @@ export function notebookImageSource(
 ): { uri: string; headers: Record<string, string> } {
   return {
     uri: requestUrl(settings, `/v1/notebook/${entryId}/image`),
-    headers: { Authorization: `Bearer ${settings.token}` },
+    headers: authHeaders(settings),
   };
 }
 
@@ -211,7 +262,7 @@ export type GardenState = {
 
 export async function fetchGarden(settings: Settings): Promise<GardenState> {
   const response = await fetch(requestUrl(settings, "/v1/garden"), {
-    headers: { Authorization: `Bearer ${settings.token}`, Accept: "application/json" },
+    headers: { ...authHeaders(settings), Accept: "application/json" },
   });
   return readJson<GardenState>(response);
 }
@@ -222,7 +273,7 @@ export async function synthesizeSpeech(settings: Settings, text: string): Promis
   const response = await fetch(requestUrl(settings, "/v1/speech"), {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${settings.token}`,
+      ...authHeaders(settings),
       "Content-Type": "application/json",
       Accept: "application/json",
     },
@@ -237,7 +288,7 @@ export function speechSource(
 ): { uri: string; headers: Record<string, string> } {
   return {
     uri: requestUrl(settings, speech.url),
-    headers: { Authorization: `Bearer ${settings.token}` },
+    headers: authHeaders(settings),
   };
 }
 
@@ -260,7 +311,7 @@ export type ShopState = {
 
 export async function fetchShop(settings: Settings): Promise<ShopState> {
   const response = await fetch(requestUrl(settings, "/v1/shop"), {
-    headers: { Authorization: `Bearer ${settings.token}`, Accept: "application/json" },
+    headers: { ...authHeaders(settings), Accept: "application/json" },
   });
   return readJson<ShopState>(response);
 }
@@ -268,7 +319,7 @@ export async function fetchShop(settings: Settings): Promise<ShopState> {
 export async function claimTokens(settings: Settings): Promise<{ tokens: number; claimed: number }> {
   const response = await fetch(requestUrl(settings, "/v1/shop/claim"), {
     method: "POST",
-    headers: { Authorization: `Bearer ${settings.token}`, Accept: "application/json" },
+    headers: { ...authHeaders(settings), Accept: "application/json" },
   });
   return readJson<{ tokens: number; claimed: number }>(response);
 }
@@ -280,7 +331,7 @@ export async function buyShopItem(
   const response = await fetch(requestUrl(settings, "/v1/shop/buy"), {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${settings.token}`,
+      ...authHeaders(settings),
       "Content-Type": "application/json",
       Accept: "application/json",
     },
@@ -303,7 +354,7 @@ export type CheckInList = { upcoming: CheckIn[]; recent: CheckIn[] };
 
 export async function fetchCheckIns(settings: Settings): Promise<CheckInList> {
   const response = await fetch(requestUrl(settings, "/v1/check-ins"), {
-    headers: { Authorization: `Bearer ${settings.token}`, Accept: "application/json" },
+    headers: { ...authHeaders(settings), Accept: "application/json" },
   });
   return readJson<CheckInList>(response);
 }
@@ -315,7 +366,7 @@ export async function createCheckIn(
   const response = await fetch(requestUrl(settings, "/v1/check-ins"), {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${settings.token}`,
+      ...authHeaders(settings),
       "Content-Type": "application/json",
       Accept: "application/json",
     },
@@ -327,7 +378,7 @@ export async function createCheckIn(
 export async function cancelCheckIn(settings: Settings, id: string): Promise<void> {
   const response = await fetch(requestUrl(settings, `/v1/check-ins/${id}`), {
     method: "DELETE",
-    headers: { Authorization: `Bearer ${settings.token}`, Accept: "application/json" },
+    headers: { ...authHeaders(settings), Accept: "application/json" },
   });
   await readJson<{ cancelled: boolean }>(response);
 }
@@ -348,7 +399,7 @@ export async function fetchMessages(
 ): Promise<StoredMessage[]> {
   const response = await fetch(
     requestUrl(settings, `/v1/sessions/${sessionId}/messages?limit=${limit}`),
-    { headers: { Authorization: `Bearer ${settings.token}`, Accept: "application/json" } },
+    { headers: { ...authHeaders(settings), Accept: "application/json" } },
   );
   const payload = await readJson<{ messages: StoredMessage[] }>(response);
   return payload.messages;
@@ -425,7 +476,7 @@ export async function postTurnStream(
     init = {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${settings.token}`,
+        ...authHeaders(settings),
         Accept: "text/event-stream",
       },
       body: form,
@@ -434,7 +485,7 @@ export async function postTurnStream(
     init = {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${settings.token}`,
+        ...authHeaders(settings),
         "Content-Type": "application/json",
         Accept: "text/event-stream",
       },
@@ -517,7 +568,7 @@ export type SubscriptionState = {
 
 export async function fetchSubscription(settings: Settings): Promise<SubscriptionState> {
   const response = await fetch(requestUrl(settings, "/v1/subscription"), {
-    headers: { Authorization: `Bearer ${settings.token}`, Accept: "application/json" },
+    headers: { ...authHeaders(settings), Accept: "application/json" },
   });
   return readJson<SubscriptionState>(response);
 }
@@ -529,7 +580,7 @@ export async function activateSubscription(
   const response = await fetch(requestUrl(settings, "/v1/subscription/activate"), {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${settings.token}`,
+      ...authHeaders(settings),
       "Content-Type": "application/json",
       Accept: "application/json",
     },
@@ -542,7 +593,7 @@ export async function cancelSubscription(settings: Settings): Promise<Subscripti
   const response = await fetch(requestUrl(settings, "/v1/subscription/cancel"), {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${settings.token}`,
+      ...authHeaders(settings),
       Accept: "application/json",
     },
   });
@@ -554,11 +605,24 @@ export type ToneOption = { id: string; label: string; description: string };
 export type AppearanceOption = { id: string; label: string };
 
 export type Appearance = {
+  form?: string;
   color?: string;
   eyes?: string;
   cheeks?: string;
   hair?: string;
 };
+
+export async function completeOnboarding(
+  settings: Settings,
+  body: { name: string; form?: string; user_nickname?: string; timezone?: string },
+): Promise<PersonaState> {
+  const response = await fetch(requestUrl(settings, "/v1/onboarding"), {
+    method: "POST",
+    headers: { ...authHeaders(settings), "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify(body),
+  });
+  return readJson<PersonaState>(response);
+}
 
 export type PersonaState = {
   /** 账号级：是否已完成相遇（换设备也记得） */
@@ -577,7 +641,7 @@ export type UserGender = "male" | "female" | "unspecified";
 
 export async function fetchPersona(settings: Settings): Promise<PersonaState> {
   const response = await fetch(requestUrl(settings, "/v1/persona"), {
-    headers: { Authorization: `Bearer ${settings.token}`, Accept: "application/json" },
+    headers: { ...authHeaders(settings), Accept: "application/json" },
   });
   return readJson<PersonaState>(response);
 }
@@ -589,7 +653,7 @@ export async function updatePersona(
   const response = await fetch(requestUrl(settings, "/v1/persona"), {
     method: "PUT",
     headers: {
-      Authorization: `Bearer ${settings.token}`,
+      ...authHeaders(settings),
       "Content-Type": "application/json",
       Accept: "application/json",
     },
@@ -624,7 +688,7 @@ export class DailyLimitError extends Error {}
 export async function sendOut(settings: Settings, place: Place): Promise<Postcard> {
   const response = await fetch(requestUrl(settings, "/v1/postcards"), {
     method: "POST",
-    headers: { Authorization: `Bearer ${settings.token}`, "Content-Type": "application/json", Accept: "application/json" },
+    headers: { ...authHeaders(settings), "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({ place }),
   });
   if (response.status === 429) {
@@ -636,7 +700,7 @@ export async function sendOut(settings: Settings, place: Place): Promise<Postcar
 
 export async function fetchPostcards(settings: Settings, limit = 30): Promise<{ postcards: Postcard[]; left_today: number; daily_limit: number }> {
   const response = await fetch(requestUrl(settings, `/v1/postcards?limit=${limit}`), {
-    headers: { Authorization: `Bearer ${settings.token}`, Accept: "application/json" },
+    headers: { ...authHeaders(settings), Accept: "application/json" },
   });
   return readJson<{ postcards: Postcard[]; left_today: number; daily_limit: number }>(response);
 }
@@ -644,7 +708,7 @@ export async function fetchPostcards(settings: Settings, limit = 30): Promise<{ 
 // 倒影小镇存档（网页小世界和手机小窝共用一份；手机只动 state.nook）
 export async function fetchWorldState(settings: Settings): Promise<Record<string, unknown>> {
   const response = await fetch(requestUrl(settings, "/v1/world"), {
-    headers: { Authorization: `Bearer ${settings.token}`, Accept: "application/json" },
+    headers: { ...authHeaders(settings), Accept: "application/json" },
   });
   const payload = await readJson<{ state?: Record<string, unknown> }>(response);
   return payload.state ?? {};
@@ -653,7 +717,7 @@ export async function fetchWorldState(settings: Settings): Promise<Record<string
 export async function putWorldState(settings: Settings, state: Record<string, unknown>): Promise<void> {
   const response = await fetch(requestUrl(settings, "/v1/world/state"), {
     method: "PUT",
-    headers: { Authorization: `Bearer ${settings.token}`, "Content-Type": "application/json", Accept: "application/json" },
+    headers: { ...authHeaders(settings), "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({ state }),
   });
   await readJson<{ ok: boolean }>(response);

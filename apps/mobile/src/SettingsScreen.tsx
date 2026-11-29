@@ -27,6 +27,9 @@ export async function loadSettings(): Promise<Settings> {
     baseUrl: parsed.baseUrl || web?.baseUrl || "",
     token: parsed.token || web?.token || "",
     allowCleartext: web ? true : Boolean(parsed.allowCleartext),
+    guest: parsed.guest,
+    guestId: parsed.guestId,
+    slim: parsed.slim,
   };
 }
 
@@ -37,9 +40,13 @@ export async function saveSettings(settings: Settings): Promise<void> {
 export function SettingsScreen({
   initial,
   onDone,
+  error,
+  busy,
 }: {
   initial: Settings;
   onDone: (settings: Settings) => void;
+  error?: string;
+  busy?: boolean;
 }) {
   const [baseUrl, setBaseUrl] = useState(initial.baseUrl);
   const [token, setToken] = useState(initial.token);
@@ -53,7 +60,9 @@ export function SettingsScreen({
 
   return (
     <View style={styles.wrap}>
-      <Text style={styles.label}>API 地址</Text>
+      <Text style={styles.title}>olo 在镜子那边</Text>
+      <Text style={styles.lead}>先告诉它去哪扇镜子找你。自己的服务器要填连接密钥；作品演示开了访客模式的话，密钥可以留空。</Text>
+      <Text style={styles.label}>镜子的地址</Text>
       <TextInput
         autoCapitalize="none"
         autoCorrect={false}
@@ -61,8 +70,9 @@ export function SettingsScreen({
         value={baseUrl}
         onChangeText={setBaseUrl}
         style={styles.input}
+        accessibilityLabel="服务器地址"
       />
-      <Text style={styles.label}>Token</Text>
+      <Text style={styles.label}>连接密钥</Text>
       <TextInput
         autoCapitalize="none"
         autoCorrect={false}
@@ -70,17 +80,21 @@ export function SettingsScreen({
         value={token}
         onChangeText={setToken}
         style={styles.input}
+        placeholder="访客演示可以留空"
+        accessibilityLabel="连接密钥"
       />
       <View style={styles.row}>
         <Text style={styles.label}>允许明文</Text>
         <Switch value={allowCleartext} onValueChange={setAllowCleartext} />
       </View>
       {allowCleartext ? <Text style={styles.warn}>{CLEARTEXT_WARNING}</Text> : null}
+      {error ? <Text style={styles.warn}>{error}</Text> : null}
       <Pressable
         style={styles.button}
-        onPress={() => onDone({ baseUrl: baseUrl.trim(), token: token.trim(), allowCleartext })}
+        disabled={busy}
+        onPress={() => onDone({ ...initial, baseUrl: baseUrl.trim(), token: token.trim(), allowCleartext })}
       >
-        <Text style={styles.buttonText}>保存</Text>
+        <Text style={styles.buttonText}>{busy ? "在找镜子…" : "去找 olo"}</Text>
       </Pressable>
     </View>
   );
@@ -88,6 +102,8 @@ export function SettingsScreen({
 
 const styles = StyleSheet.create({
   wrap: { flex: 1, padding: spacing.lg, gap: spacing.sm, backgroundColor: colors.bg },
+  title: { fontSize: type.lg, color: colors.ink, marginTop: spacing.md },
+  lead: { fontSize: type.sm, color: colors.muted, lineHeight: 20 },
   label: { fontSize: type.sm, color: colors.muted, marginTop: spacing.xs },
   input: { ...pixelBubble, minHeight: TOUCH, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: colors.card, color: colors.ink, fontSize: type.md },
   row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", minHeight: TOUCH },
