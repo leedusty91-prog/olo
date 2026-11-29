@@ -9,13 +9,17 @@ logger = logging.getLogger(__name__)
 
 
 def select_idle(conn) -> list:
+    from olo.sessions import SEEDED_USER_ID
+
     return conn.execute(
         """
         SELECT id
         FROM sessions
         WHERE ended_at IS NULL
+          AND user_id = %s
           AND last_turn_at < now() - interval '6 hours'
-        """
+        """,
+        (SEEDED_USER_ID,),
     ).fetchall()
 
 

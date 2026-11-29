@@ -124,8 +124,10 @@ def make_demo_runtime():
     from olo.memory.io_lock import VoicememIoLock
     from olo.runtime import Runtime
 
+    from olo.memory.per_user import PerUserMemory
+
     return Runtime(
-        memory=FakeMemory(),
+        memory=PerUserMemory(FakeMemory(), lambda _uid: FakeMemory()),
         io_lock=VoicememIoLock(),
         llm=DemoChat(),
         voicemem_status="ready",
